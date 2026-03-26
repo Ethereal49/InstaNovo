@@ -19,6 +19,8 @@ This documentation will help you get started with InstaNovo. It is divided into 
 
 - **[Tutorials](./tutorials/getting_started.md)**
     - How to [install](./tutorials/getting_started.md#installation) InstaNovo, make your first [prediction](./tutorials/getting_started.md#making-your-first-prediction) and [evaluate](./tutorials/getting_started.md#evaluating-performance) InstaNovo's performance.
+    - A longer onboarding tutorial on the [domain background, machine learning concepts and code structure](./tutorials/foundations_for_instanovo.md) needed to understand InstaNovo in depth.
+    - A Chinese version of the same onboarding material is available at [理解 InstaNovo 所需的基础知识（中文）](./tutorials/foundations_for_instanovo_zh.md).
     - An end-to-end starter [notebook](./notebooks/getting_started_with_instanovo.ipynb) that you can [run in Google Colab
     ](https://colab.research.google.com/github/instadeepai/InstaNovo/blob/main/notebooks/getting_started_with_instanovo.ipynb).
 - **[How-to guides](./how-to/predicting.md)**:

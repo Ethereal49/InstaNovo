@@ -88,6 +88,8 @@ nav:
   - Home: index.md
   - Tutorials:
       - Quick overview: tutorials/getting_started.md
+      - Foundations for Understanding InstaNovo: tutorials/foundations_for_instanovo.md
+      - 理解 InstaNovo 所需的基础知识（中文）: tutorials/foundations_for_instanovo_zh.md
       - Notebook: notebooks/getting_started_with_instanovo.ipynb
       - InstaNovo-v1.1: notebooks/introducing_the_next_generation_of_InstaNovo_models.ipynb
       - InstaNovo-P: notebooks/InstaNovo-P.ipynb
