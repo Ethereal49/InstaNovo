@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -15,6 +16,7 @@ from instanovo.transformer.model import InstaNovo
 from instanovo.transformer.predict import TransformerPredictor
 from instanovo.utils.data_handler import SpectrumDataFrame
 from instanovo.utils.device_handler import check_device
+from instanovo.utils.residues import ResidueSet
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -176,3 +178,70 @@ def test_transformer_model_inference(
     assert pred_df["targets"][0] == "DDCA"
     assert pred_df[temp_config["prediction_col"]][0] == "CADD"
     assert pred_df[temp_config["log_probs_col"]][0] == pytest.approx(-2.01, rel=1e-1)
+
+
+def test_transformer_model_with_feature_overrides(
+    tmp_path: Path,
+) -> None:
+    """A feature-enabled checkpoint should reload cleanly with override flags."""
+    residue_set = ResidueSet({"A": 71.03711, "D": 115.02694, "K": 128.09496, "F": 147.06841})
+    model = InstaNovo(
+        residue_set=residue_set,
+        dim_model=32,
+        n_head=4,
+        dim_feedforward=64,
+        encoder_layers=2,
+        decoder_layers=2,
+        dropout=0.0,
+        max_charge=3,
+    )
+    checkpoint_path = tmp_path / "feature_model.ckpt"
+    torch.save(
+        {
+            "state_dict": model.state_dict(),
+            "config": {
+                "dim_model": 32,
+                "n_head": 4,
+                "dim_feedforward": 64,
+                "encoder_layers": 2,
+                "decoder_layers": 2,
+                "dropout": 0.0,
+                "max_charge": 3,
+                "n_peaks": 10,
+                "min_mz": 50.0,
+                "max_mz": 2500.0,
+                "min_intensity": 0.01,
+                "remove_precursor_tol": 2.0,
+            },
+            "residues": residue_set.residue_masses,
+        },
+        checkpoint_path,
+    )
+
+    reloaded_model, config = InstaNovo.load(
+        str(checkpoint_path),
+        override_config={
+            "use_residue_features": True,
+            "use_prefix_features": True,
+            "feature_fusion": "add",
+        },
+    )
+    batch = {
+        "spectra": torch.tensor([[[100.0, 0.7], [150.0, 0.3]], [[110.0, 0.6], [160.0, 0.4]]]),
+        "precursors": torch.tensor([[500.0, 2.0, 251.0], [650.0, 3.0, 217.0]]),
+        "spectra_mask": torch.tensor([[False, False], [False, False]]),
+        "peptides": torch.tensor([[3, 4, 2], [5, 6, 2]]),
+        "peptides_mask": torch.tensor([[False, False, False], [False, False, False]]),
+    }
+
+    with torch.no_grad():
+        output = reloaded_model(
+            x=batch["spectra"],
+            p=batch["precursors"],
+            y=batch["peptides"],
+            x_mask=batch["spectra_mask"],
+            y_mask=batch["peptides_mask"],
+        )
+    assert config["use_residue_features"] is True
+    assert config["use_prefix_features"] is True
+    assert output.shape[-1] == reloaded_model.vocab_size

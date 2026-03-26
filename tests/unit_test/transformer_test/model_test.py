@@ -8,7 +8,7 @@ import torch
 import torch.nn as nn
 from omegaconf import DictConfig
 
-from instanovo.constants import MASS_SCALE
+from instanovo.constants import MASS_SCALE, MAX_SEQUENCE_LENGTH
 from instanovo.transformer.data import TransformerDataProcessor
 from instanovo.transformer.layers import MultiScalePeakEmbedding, PositionalEncoding
 from instanovo.transformer.model import InstaNovo
@@ -96,3 +96,82 @@ def test_model_init(instanovo_config: DictConfig, dir_paths: tuple[Any, Any]) ->
 
     assert model.get_eos_index() == 2
     assert model.get_empty_index() == 0
+
+
+def test_model_with_feature_fusion(instanovo_config: DictConfig, dir_paths: tuple[Any, Any]) -> None:
+    """Feature-enabled model should preserve public tensor shapes."""
+    residue_set = ResidueSet(
+        residue_masses=instanovo_config.residues["residues"],
+        residue_remapping=instanovo_config.residues.get("residue_remapping", {}),
+    )
+    model = InstaNovo(
+        residue_set=residue_set,
+        dim_model=instanovo_config.model["dim_model"],
+        n_head=instanovo_config.model["n_head"],
+        dim_feedforward=instanovo_config.model["dim_feedforward"],
+        encoder_layers=instanovo_config.model["n_layers"],
+        decoder_layers=instanovo_config.model["n_layers"],
+        dropout=instanovo_config.model["dropout"],
+        max_charge=instanovo_config.model["max_charge"],
+        use_residue_features=True,
+        use_prefix_features=True,
+    )
+    batch = {
+        "spectra": torch.tensor(
+            [
+                [[100.0, 0.7], [200.0, 0.3], [0.0, 0.0]],
+                [[110.0, 0.6], [210.0, 0.4], [310.0, 0.2]],
+            ]
+        ),
+        "precursors": torch.tensor(
+            [
+                [500.0, 2.0, 251.0],
+                [650.0, 3.0, 217.0],
+            ]
+        ),
+        "spectra_mask": torch.tensor(
+            [
+                [False, False, True],
+                [False, False, False],
+            ]
+        ),
+        "peptides": torch.tensor(
+            [
+                [3, 4, 2],
+                [7, 6, 2],
+            ]
+        ),
+        "peptides_mask": torch.tensor(
+            [
+                [False, False, False],
+                [False, False, False],
+            ]
+        ),
+    }
+
+    logits = model.forward(
+        x=batch["spectra"],
+        p=batch["precursors"],
+        y=batch["peptides"],
+        x_mask=batch["spectra_mask"],
+        y_mask=batch["peptides_mask"],
+    )
+    assert logits.shape == torch.Size([2, 4, 8])
+
+    decoder_inputs = model._build_decoder_inputs(batch["peptides"], batch["precursors"])
+    assert decoder_inputs.shape == torch.Size([2, 3, instanovo_config.model["dim_model"]])
+
+    prefix_features = model._build_prefix_features(batch["peptides"], batch["precursors"])
+    assert prefix_features.shape == torch.Size([2, 3, 10])
+    assert torch.allclose(prefix_features[:, 0, :8], torch.zeros_like(prefix_features[:, 0, :8]))
+    expected_remaining_ratio = (batch["precursors"][:, 0] - 18.0106) / batch["precursors"][:, 0]
+    assert torch.allclose(prefix_features[:, 0, 8], expected_remaining_ratio)
+    assert torch.allclose(prefix_features[:, 0, 9], batch["precursors"][:, 1] / 10.0)
+    assert torch.allclose(prefix_features[:, 1, 0], torch.full((2,), 1.0 / MAX_SEQUENCE_LENGTH))
+
+    init_state, init_probs = model.init(batch["spectra"], batch["precursors"], batch["spectra_mask"])
+    assert init_state[0].shape == torch.Size([2, 5, instanovo_config.model["dim_model"]])
+    assert init_probs.shape == torch.Size([2, 8])
+
+    scores = model.score_candidates(batch["peptides"], batch["precursors"], init_state[0], init_state[1])
+    assert scores.shape == torch.Size([2, 8])

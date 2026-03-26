@@ -41,19 +41,29 @@ class TransformerPredictor(AccelerateDeNovoPredictor):
         """Setup the model."""
         default_model = InstaNovo.get_pretrained()[0]
         model_path = self.config.get("instanovo_model", default_model)
+        override_config: dict[str, Any] = {}
+        if self.config.get("mps", False):
+            override_config["peak_embedding_dtype"] = "float32"
+        for key in (
+            "use_residue_features",
+            "use_prefix_features",
+            "feature_dropout",
+            "feature_fusion",
+            "residue_feature_set",
+            "prefix_feature_set",
+        ):
+            if key in self.config:
+                override_config[key] = self.config[key]
+        override_config = override_config or None
 
         logger.info(f"Loading InstaNovo model {model_path}")
         if model_path in InstaNovo.get_pretrained():
             # Using a pretrained model from models.json
-            model, model_config = InstaNovo.from_pretrained(
-                model_path, override_config={"peak_embedding_dtype": "float32"} if self.config.get("mps", False) else None
-            )
+            model, model_config = InstaNovo.from_pretrained(model_path, override_config=override_config)
         else:
             model_path = self.s3.get_local_path(model_path)
             assert model_path is not None
-            model, model_config = InstaNovo.load(
-                model_path, override_config={"peak_embedding_dtype": "float32"} if self.config.get("mps", False) else None
-            )
+            model, model_config = InstaNovo.load(model_path, override_config=override_config)
 
         return model, model_config
 

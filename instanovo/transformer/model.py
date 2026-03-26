@@ -13,7 +13,7 @@ from omegaconf import DictConfig, OmegaConf, open_dict
 from torch import Tensor, nn
 
 from instanovo.__init__ import console
-from instanovo.constants import LEGACY_PTM_TO_UNIMOD, MAX_SEQUENCE_LENGTH
+from instanovo.constants import H2O_MASS, LEGACY_PTM_TO_UNIMOD, MAX_SEQUENCE_LENGTH
 from instanovo.inference import Decodable
 from instanovo.transformer.layers import (
     ConvPeakEmbedding,
@@ -33,6 +33,11 @@ from instanovo.types import (
 )
 from instanovo.utils.colorlogging import ColorLog
 from instanovo.utils.file_downloader import download_file
+from instanovo.utils.residue_features import (
+    build_residue_feature_table,
+    build_residue_feature_table_raw,
+    get_residue_feature_dim,
+)
 from instanovo.utils.residues import ResidueSet
 
 MODEL_TYPE = "transformer"
@@ -57,12 +62,32 @@ class InstaNovo(nn.Module, Decodable):
         use_flash_attention: bool = False,
         conv_peak_encoder: bool = False,
         peak_embedding_dtype: torch.dtype | str = torch.float64,
+        use_residue_features: bool = False,
+        use_prefix_features: bool = False,
+        feature_dropout: float = 0.1,
+        feature_fusion: str = "add",
+        residue_feature_set: str = "v1",
+        prefix_feature_set: str = "v1",
+        residue_feature_scale_init: float = 0.15,
+        prefix_feature_scale_init: float = 0.05,
     ) -> None:
         super().__init__()
         self._residue_set = residue_set
         self.vocab_size = len(residue_set)
         self.use_flash_attention = use_flash_attention
         self.conv_peak_encoder = conv_peak_encoder
+        self.use_residue_features = use_residue_features
+        self.use_prefix_features = use_prefix_features
+        self.residue_feature_set = residue_feature_set
+        self.prefix_feature_set = prefix_feature_set
+        self.prefix_feature_dim = 10
+        self.residue_feature_dim = get_residue_feature_dim()
+
+        if feature_fusion != "add":
+            raise ValueError(f"Unsupported feature_fusion '{feature_fusion}'. Only 'add' is supported.")
+        self.feature_fusion = feature_fusion
+        self.residue_feature_scale_init = residue_feature_scale_init
+        self.prefix_feature_scale_init = prefix_feature_scale_init
 
         self.latent_spectrum = nn.Parameter(torch.randn(1, 1, dim_model))
 
@@ -92,6 +117,18 @@ class InstaNovo(nn.Module, Decodable):
 
         # Decoder
         self.aa_embed = nn.Embedding(self.vocab_size, dim_model, padding_idx=0)
+        self.register_buffer("residue_feature_table", build_residue_feature_table(residue_set))
+        self.register_buffer("residue_feature_table_raw", build_residue_feature_table_raw(residue_set))
+        self.register_buffer("residue_mass_lookup", self.residue_feature_table_raw[:, 0])
+        self.register_buffer("residue_hydrophobicity_lookup", self.residue_feature_table_raw[:, 1])
+        self.register_buffer("residue_polarity_lookup", self.residue_feature_table_raw[:, 2])
+        self.register_buffer("residue_charge_indicator_lookup", self.residue_feature_table_raw[:, 6])
+        self.register_buffer("residue_aromatic_lookup", self.residue_feature_table_raw[:, 7])
+        self.residue_feature_proj = nn.Linear(self.residue_feature_dim, dim_model)
+        self.prefix_feature_proj = nn.Linear(self.prefix_feature_dim, dim_model)
+        self.residue_feature_scale = nn.Parameter(torch.tensor(float(residue_feature_scale_init), dtype=torch.float32))
+        self.prefix_feature_scale = nn.Parameter(torch.tensor(float(prefix_feature_scale_init), dtype=torch.float32))
+        self.feature_dropout_layer = nn.Dropout(feature_dropout)
 
         self.aa_pos_embed = PositionalEncoding(dim_model, dropout, max_len=MAX_SEQUENCE_LENGTH)
 
@@ -193,8 +230,34 @@ class InstaNovo(nn.Module, Decodable):
             use_flash_attention=config.get("use_flash_attention", False),
             conv_peak_encoder=config.get("conv_peak_encoder", False),
             peak_embedding_dtype=config.get("peak_embedding_dtype", torch.float64),
+            use_residue_features=config.get("use_residue_features", False),
+            use_prefix_features=config.get("use_prefix_features", False),
+            feature_dropout=config.get("feature_dropout", 0.1),
+            feature_fusion=config.get("feature_fusion", "add"),
+            residue_feature_set=config.get("residue_feature_set", "v1"),
+            prefix_feature_set=config.get("prefix_feature_set", "v1"),
+            residue_feature_scale_init=config.get("residue_feature_scale_init", 0.15),
+            prefix_feature_scale_init=config.get("prefix_feature_scale_init", 0.05),
         )
-        model.load_state_dict(ckpt["state_dict"])
+        missing_keys, unexpected_keys = model.load_state_dict(ckpt["state_dict"], strict=False)
+        allowed_missing_prefixes = (
+            "residue_feature_table",
+            "residue_feature_table_raw",
+            "residue_mass_lookup",
+            "residue_hydrophobicity_lookup",
+            "residue_polarity_lookup",
+            "residue_charge_indicator_lookup",
+            "residue_aromatic_lookup",
+            "residue_feature_proj",
+            "prefix_feature_proj",
+            "residue_feature_scale",
+            "prefix_feature_scale",
+        )
+        disallowed_missing_keys = [key for key in missing_keys if not key.startswith(allowed_missing_prefixes)]
+        if disallowed_missing_keys:
+            raise RuntimeError(f"Unexpected missing keys when loading checkpoint: {disallowed_missing_keys}")
+        if unexpected_keys:
+            raise RuntimeError(f"Unexpected keys when loading checkpoint: {unexpected_keys}")
 
         return model, config
 
@@ -285,10 +348,10 @@ class InstaNovo(nn.Module, Decodable):
         """
         if self.use_flash_attention:
             x, x_mask = self._flash_encoder(x, p, x_mask)
-            return self._flash_decoder(x, y, x_mask, y_mask, add_bos)
+            return self._flash_decoder(x, y, x_mask, y_mask, add_bos, precursors=p)
 
         x, x_mask = self._encoder(x, p, x_mask)
-        y = self._decoder(x, y, x_mask, y_mask, add_bos)
+        y = self._decoder(x, y, x_mask, y_mask, add_bos, precursors=p)
         if return_encoder_output:
             return y, x
         return y
@@ -305,14 +368,14 @@ class InstaNovo(nn.Module, Decodable):
         """Initialise model encoder."""
         if self.use_flash_attention:
             spectra, _ = self._encoder(spectra, precursors, None)
-            logits = self._decoder(spectra, None, None, None, add_bos=False)
+            logits = self._decoder(spectra, None, None, None, add_bos=False, precursors=precursors)
             return (
                 spectra,
                 torch.zeros(spectra.shape[0], spectra.shape[1]).to(spectra.device),
             ), torch.log_softmax(logits[:, -1, :], -1)
 
         spectra, spectra_mask = self._encoder(spectra, precursors, spectra_mask)
-        logits = self._decoder(spectra, None, spectra_mask, None, add_bos=False)
+        logits = self._decoder(spectra, None, spectra_mask, None, add_bos=False, precursors=precursors)
         return (spectra, spectra_mask), torch.log_softmax(logits[:, -1, :], -1)
 
     def score_candidates(
@@ -324,9 +387,9 @@ class InstaNovo(nn.Module, Decodable):
     ) -> Float[ResidueLogProbabilities, "batch token"]:
         """Score a set of candidate sequences."""
         if self.use_flash_attention:
-            logits = self._flash_decoder(spectra, sequences, None, None, add_bos=True)
+            logits = self._flash_decoder(spectra, sequences, None, None, add_bos=True, precursors=precursor_mass_charge)
         else:
-            logits = self._decoder(spectra, sequences, spectra_mask, None, add_bos=True)
+            logits = self._decoder(spectra, sequences, spectra_mask, None, add_bos=True, precursors=precursor_mass_charge)
 
         return torch.log_softmax(logits[:, -1, :], -1)
 
@@ -430,9 +493,23 @@ class InstaNovo(nn.Module, Decodable):
                     spectra_embedding, spectra_mask = self._encoder(spectra, precursors, spectra_mask)
 
             if self.use_flash_attention:
-                logits = self._flash_decoder(spectra_embedding, peptides, spectra_mask, peptides_mask, add_bos=True)
+                logits = self._flash_decoder(
+                    spectra_embedding,
+                    peptides,
+                    spectra_mask,
+                    peptides_mask,
+                    add_bos=True,
+                    precursors=precursors,
+                )
             else:
-                logits = self._decoder(spectra_embedding, peptides, spectra_mask, peptides_mask, add_bos=True)
+                logits = self._decoder(
+                    spectra_embedding,
+                    peptides,
+                    spectra_mask,
+                    peptides_mask,
+                    add_bos=True,
+                    precursors=precursors,
+                )
 
         # Get log probabilities for all positions
         log_probs = torch.log_softmax(logits, -1)
@@ -491,6 +568,7 @@ class InstaNovo(nn.Module, Decodable):
         x_mask: Bool[SpectrumMask, " batch"],
         y_mask: Optional[Bool[PeptideMask, " batch"]] = None,
         add_bos: bool = True,
+        precursors: Float[PrecursorFeatures, " batch"] | None = None,
     ) -> Float[ResidueLogits, " batch"]:
         if y is None:
             y = torch.full((x.shape[0], 1), self.residue_set.SOS_INDEX, device=x.device)
@@ -502,7 +580,7 @@ class InstaNovo(nn.Module, Decodable):
                 bos_mask = torch.zeros((y_mask.shape[0], 1), dtype=bool, device=y_mask.device)
                 y_mask = torch.cat([bos_mask, y_mask], dim=1)
 
-        y = self.aa_embed(y)
+        y = self._build_decoder_inputs(y, precursors)
         if y_mask is None:
             y_mask = ~y.sum(axis=2).bool()
 
@@ -520,6 +598,93 @@ class InstaNovo(nn.Module, Decodable):
         )
 
         return self.head(y_hat)
+
+    def _build_decoder_inputs(
+        self,
+        y: Integer[Peptide, " batch"],
+        precursors: Float[PrecursorFeatures, " batch"] | None = None,
+    ) -> Tensor:
+        decoder_input = self.aa_embed(y)
+        if self.use_residue_features:
+            residue_features = self.residue_feature_table[y]
+            decoder_input = decoder_input + self.residue_feature_scale * self.residue_feature_proj(residue_features)
+        if self.use_prefix_features:
+            prefix_features = self._build_prefix_features(y, precursors)
+            decoder_input = decoder_input + self.prefix_feature_scale * self.prefix_feature_proj(prefix_features)
+        return self.feature_dropout_layer(decoder_input)
+
+    def _build_prefix_features(
+        self,
+        y: Integer[Peptide, " batch"],
+        precursors: Float[PrecursorFeatures, " batch"] | None = None,
+    ) -> Tensor:
+        batch_size, seq_len = y.shape
+        device = y.device
+        dtype = self.aa_embed.weight.dtype
+
+        if precursors is None:
+            return torch.zeros((batch_size, seq_len, self.prefix_feature_dim), device=device, dtype=dtype)
+
+        valid_tokens = ((y != self.residue_set.PAD_INDEX) & (y != self.residue_set.SOS_INDEX) & (y != self.residue_set.EOS_INDEX)).to(dtype)
+        prefix_mask = torch.cat([torch.zeros((batch_size, 1), device=device, dtype=dtype), valid_tokens[:, :-1]], dim=1)
+
+        residue_mass = self.residue_mass_lookup[y] * prefix_mask
+        hydrophobicity = self.residue_hydrophobicity_lookup[y] * prefix_mask
+        polarity = self.residue_polarity_lookup[y] * prefix_mask
+        charge_indicator = self.residue_charge_indicator_lookup[y] * prefix_mask
+        aromatic_indicator = self.residue_aromatic_lookup[y] * prefix_mask
+
+        prefix_length = torch.cumsum(prefix_mask, dim=1)
+        prefix_mass = torch.cumsum(residue_mass, dim=1)
+        prefix_hydrophobicity_sum = torch.cumsum(hydrophobicity, dim=1)
+        prefix_polarity_sum = torch.cumsum(polarity, dim=1)
+        acidic_count = torch.cumsum((charge_indicator < 0).to(dtype) * prefix_mask, dim=1)
+        basic_count = torch.cumsum((charge_indicator > 0).to(dtype) * prefix_mask, dim=1)
+        aromatic_count = torch.cumsum(aromatic_indicator, dim=1)
+        charge_sum = torch.cumsum(charge_indicator, dim=1)
+
+        safe_length = torch.clamp(prefix_length, min=1.0)
+        avg_hydrophobicity = prefix_hydrophobicity_sum / safe_length
+        avg_polarity = prefix_polarity_sum / safe_length
+        avg_hydrophobicity = torch.where(prefix_length > 0, avg_hydrophobicity, torch.zeros_like(avg_hydrophobicity))
+        avg_polarity = torch.where(prefix_length > 0, avg_polarity, torch.zeros_like(avg_polarity))
+
+        precursor_mass = precursors[:, 0].to(dtype).unsqueeze(1)
+        precursor_charge = precursors[:, 1].to(dtype).unsqueeze(1)
+        safe_precursor_mass = torch.clamp(precursor_mass, min=1e-6)
+        remaining_mass = precursor_mass - H2O_MASS - prefix_mass
+        prefix_length_ratio = prefix_length / float(MAX_SEQUENCE_LENGTH)
+        prefix_mass_ratio = prefix_mass / safe_precursor_mass
+        acidic_fraction = acidic_count / safe_length
+        basic_fraction = basic_count / safe_length
+        aromatic_fraction = aromatic_count / safe_length
+        charge_mean = charge_sum / safe_length
+        hydrophobicity_scale = 5.0
+        polarity_scale = 13.0
+        avg_hydrophobicity = avg_hydrophobicity / hydrophobicity_scale
+        avg_polarity = avg_polarity / polarity_scale
+        acidic_fraction = torch.where(prefix_length > 0, acidic_fraction, torch.zeros_like(acidic_fraction))
+        basic_fraction = torch.where(prefix_length > 0, basic_fraction, torch.zeros_like(basic_fraction))
+        aromatic_fraction = torch.where(prefix_length > 0, aromatic_fraction, torch.zeros_like(aromatic_fraction))
+        charge_mean = torch.where(prefix_length > 0, charge_mean, torch.zeros_like(charge_mean))
+        remaining_ratio = remaining_mass / safe_precursor_mass
+        precursor_charge_ratio = precursor_charge / 10.0
+
+        return torch.stack(
+            [
+                prefix_length_ratio,
+                prefix_mass_ratio,
+                avg_hydrophobicity,
+                avg_polarity,
+                acidic_fraction,
+                basic_fraction,
+                aromatic_fraction,
+                charge_mean,
+                remaining_ratio,
+                precursor_charge_ratio.expand_as(remaining_ratio),
+            ],
+            dim=-1,
+        )
 
     def _flash_encoder(self, x: Tensor, p: Tensor, x_mask: Tensor = None) -> tuple[Tensor, Tensor]:
         # Special mask for zero-indices
@@ -564,6 +729,7 @@ class InstaNovo(nn.Module, Decodable):
         x_mask: Tensor,
         y_mask: Tensor = None,
         add_bos: bool = True,
+        precursors: Tensor | None = None,
     ) -> Tensor:
         if y is None:
             y = torch.full((x.shape[0], 1), self.residue_set.SOS_INDEX, device=x.device)
@@ -571,7 +737,7 @@ class InstaNovo(nn.Module, Decodable):
             bos = torch.ones((y.shape[0], 1), dtype=y.dtype, device=y.device) * self.residue_set.SOS_INDEX
             y = torch.cat([bos, y], dim=1)
 
-        y = self.aa_embed(y)
+        y = self._build_decoder_inputs(y, precursors)
 
         # concat bos
         y = self.aa_pos_embed(y)

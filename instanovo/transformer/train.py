@@ -46,6 +46,12 @@ class TransformerTrainer(AccelerateDeNovoTrainer):
             use_flash_attention=config.get("use_flash_attention", False),
             conv_peak_encoder=config.get("conv_peak_encoder", False),
             peak_embedding_dtype="float32" if self.config.get("mps", False) else "float64",
+            use_residue_features=config.get("use_residue_features", False),
+            use_prefix_features=config.get("use_prefix_features", False),
+            feature_dropout=config.get("feature_dropout", 0.1),
+            feature_fusion=config.get("feature_fusion", "add"),
+            residue_feature_set=config.get("residue_feature_set", "v1"),
+            prefix_feature_set=config.get("prefix_feature_set", "v1"),
         )
         return model
 
