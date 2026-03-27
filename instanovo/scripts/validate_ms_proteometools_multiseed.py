@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from statistics import mean, pstdev
@@ -24,7 +25,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, default=Path("artifacts/ms_proteometools_multiseed"))
     parser.add_argument("--steps", type=int, default=200)
     parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--device", type=str, default="cpu")
+    parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--dim-model", type=int, default=96)
     parser.add_argument("--num-heads", type=int, default=8)
     parser.add_argument("--num-layers", type=int, default=2)
@@ -63,6 +64,21 @@ def aggregate(metrics: list[float]) -> dict[str, float]:
     }
 
 
+def resolve_device(device_arg: str) -> torch.device:
+    """Resolve a requested device string, preferring MPS on Apple silicon for auto mode."""
+    normalized = device_arg.lower()
+    if normalized == "auto":
+        if torch.backends.mps.is_available():
+            os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+            return torch.device("mps")
+        if torch.cuda.is_available():
+            return torch.device("cuda")
+        return torch.device("cpu")
+    if normalized == "mps":
+        os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    return torch.device(normalized)
+
+
 def main() -> None:
     """Run multi-seed public-data validation and persist the summary artifacts."""
     args = parse_args()
@@ -70,7 +86,7 @@ def main() -> None:
 
     residue_set = build_residue_set()
     train_loader, valid_loader = build_dataloaders(args.data_dir, residue_set, args.batch_size)
-    device = torch.device(args.device)
+    device = resolve_device(args.device)
 
     config_map = {
         "baseline": ("baseline", False, False, False),

@@ -195,6 +195,14 @@ mass_constraint_tolerance: 0.5
 - 当前最优的研究配置
 - 还不是永久性的生产默认配置
 
+在 Apple Silicon 设备上，当前实验脚本已经支持默认优先选择 `MPS`。如果显式使用 `mps`，建议同时设置：
+
+```bash
+export PYTORCH_ENABLE_MPS_FALLBACK=1
+```
+
+这样遇到暂时不受 MPS 支持的算子时，会自动回退到 CPU 执行。
+
 ## 运行指南
 
 ### 1. 下载公开数据
@@ -215,7 +223,7 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.run_ms_proteometoo
   --output-dir artifacts/ms_proteometools_ablation_current \
   --steps 320 \
   --batch-size 64 \
-  --device cpu \
+  --device auto \
   --dim-model 96 \
   --num-heads 8 \
   --num-layers 2 \
@@ -234,7 +242,7 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.validate_ms_proteo
   --output-dir artifacts/ms_proteometools_large_mass_constraint_feature_combo_multiseed_v2_7seeds \
   --steps 320 \
   --batch-size 64 \
-  --device cpu \
+  --device auto \
   --dim-model 96 \
   --num-heads 8 \
   --num-layers 2 \

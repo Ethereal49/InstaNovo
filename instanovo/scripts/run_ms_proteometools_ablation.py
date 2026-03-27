@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -60,7 +61,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=120)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--seed", type=int, default=17)
-    parser.add_argument("--device", type=str, default="cpu")
+    parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--dim-model", type=int, default=128)
     parser.add_argument("--num-heads", type=int, default=8)
     parser.add_argument("--num-layers", type=int, default=3)
@@ -97,6 +98,21 @@ def set_seed(seed: int) -> None:
 def build_residue_set() -> ResidueSet:
     """Build the canonical residue set used by the transformer experiments."""
     return ResidueSet(DEFAULT_RESIDUES)
+
+
+def resolve_device(device_arg: str) -> torch.device:
+    """Resolve a requested device string, preferring MPS on Apple silicon for auto mode."""
+    normalized = device_arg.lower()
+    if normalized == "auto":
+        if torch.backends.mps.is_available():
+            os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+            return torch.device("mps")
+        if torch.cuda.is_available():
+            return torch.device("cuda")
+        return torch.device("cpu")
+    if normalized == "mps":
+        os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    return torch.device(normalized)
 
 
 def build_dataloaders(
@@ -263,7 +279,7 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     set_seed(args.seed)
-    device = torch.device(args.device)
+    device = resolve_device(args.device)
     residue_set = build_residue_set()
     train_loader, valid_loader = build_dataloaders(args.data_dir, residue_set, args.batch_size)
 
