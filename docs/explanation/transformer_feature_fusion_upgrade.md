@@ -1,175 +1,180 @@
-# Transformer Feature Fusion Upgrade
+# Transformer 特征融合升级说明
 
-## Summary
+## 概述
 
-This document records the current state of the decoder-side sequence and physicochemical feature fusion work on top of InstaNovo, how it changed relative to the original plan, what effect it achieved, the current recommended configuration, how to reproduce it, and what to do next.
+本文档记录了当前基于 InstaNovo 的 decoder 侧序列与理化特征融合工作的现状，包括：
 
-The short version is:
+- 相比原始方案做了哪些修改
+- 当前验证到的提升效果
+- 当前推荐配置
+- 如何复现实验
+- 下一步建议
 
-- The original decoder-side residue and prefix feature fusion was implemented successfully.
-- Decoder-side feature fusion alone was not stable enough to beat the original baseline across seeds.
-- Adding a mass-constraint bias on top of the decoder made the system much more stable.
-- The current best validated setup is:
+一句话总结：
+
+- 原始的 decoder 侧残基特征和前缀特征融合已经实现完成。
+- 仅靠特征融合时，跨 seed 的提升还不够稳定。
+- 在 decoder logits 上加入质量约束之后，整体稳定性明显增强。
+- 当前验证效果最好的组合是：
   `mass_constraint + residue_features + prefix_features`
 
-## What Changed Compared With The Original Plan
+## 相比原始方案的变化
 
-### Original plan
+### 原始方案
 
-The original implementation target was:
+最初的目标是：
 
-- add residue-level physicochemical features after `aa_embed`
-- add prefix-level dynamic sequence statistics
-- fuse them in the decoder input before positional encoding
-- keep train and inference consistent by deriving prefix features from the generated prefix
+- 在 `aa_embed` 之后加入残基级理化特征
+- 加入前缀级动态序列统计特征
+- 在位置编码前完成特征融合
+- 保持训练与推理一致，在推理时从当前生成前缀动态构造特征
 
-This part was implemented in:
+这一部分的实现位于：
 
 - `instanovo/transformer/model.py`
 - `instanovo/utils/residue_features.py`
 
-### What was added beyond the original plan
+### 在原始方案基础上新增的内容
 
-During validation, feature fusion alone was not consistently better than the baseline across seeds. To make the improvement stable, the following changes were added:
+在验证过程中发现，仅靠特征融合还不能稳定优于 baseline，因此又补充了以下改动。
 
-1. `mass_constraint_bias` in decoder logits
+#### 1. 在 decoder logits 上加入 `mass_constraint_bias`
 
-- Instead of only enriching the decoder embedding, the model now applies a precursor-mass-aware bias directly to logits.
-- Tokens that are chemically inconsistent with the remaining precursor mass are down-weighted.
-- This adds a strong domain prior without breaking the original autoregressive structure.
+- 不再只在 embedding 层面增强 decoder 输入。
+- 现在会根据前体质量，对 logits 直接施加剩余质量约束。
+- 对与当前剩余质量明显不一致的 token 进行下调。
+- 这样能在不破坏原始自回归结构的情况下，引入更强的生化先验。
 
-2. More conservative feature subsets
+#### 2. 更保守的特征子集
 
-- Residue features support subsets such as `mass_charge`.
-- Prefix features support smaller subsets as well.
-- This reduces noise from weaker physicochemical signals during early optimization.
+- 残基特征支持 `mass_charge` 这样的子集。
+- 前缀特征也支持较小的子集配置。
+- 这样可以减少训练早期来自弱信号理化特征的噪声。
 
-3. Stability-oriented refinements
+#### 3. 面向稳定性的实现细化
 
-- feature-specific layer normalization
-- zero initialization of feature projections
-- feature dropout fairness fix so the plain baseline is not accidentally penalized
+- 特征分支专用 `LayerNorm`
+- 特征投影层零初始化
+- 修正 `feature_dropout`，保证不开特征时不会意外影响 baseline
 
-### Resulting final design
+### 当前最终方案
 
-The current best design is no longer "feature fusion only".
+因此，当前最优设计已经不是“只有特征融合”的版本，而是：
 
-It is:
+- decoder 侧残基理化特征
+- decoder 侧前缀动态特征
+- decoder logits 上的质量约束偏置
 
-- decoder-side residue features
-- decoder-side prefix features
-- mass-constraint bias at the decoder logits
+也就是说，相比原始方案，最大的升级点是：
 
-So compared with the original plan, the major upgrade is:
+**把学习式的序列/理化特征融合，与显式的前体质量约束结合在了一起。**
 
-**the system now combines learned sequence/physicochemical fusion with an explicit precursor-mass constraint**
+## 已实现的模块
 
-## Implemented Components
+### 残基理化特征
 
-### Residue physicochemical features
+实现位置：`instanovo/utils/residue_features.py`
 
-Implemented in `instanovo/utils/residue_features.py`.
+当前已支持的残基描述符包括：
 
-Current residue descriptors include:
+- 质量
+- 疏水性
+- 极性
+- 等电点
+- 酸性 pKa
+- 碱性 pKa
+- 侧链电荷指示
+- 芳香性指示
 
-- mass
-- hydrophobicity
-- polarity
-- isoelectric point
-- acidic pKa
-- basic pKa
-- side-chain charge indicator
-- aromatic indicator
+### 前缀动态特征
 
-### Prefix dynamic features
+实现位置：`instanovo/transformer/model.py`
 
-Implemented in `instanovo/transformer/model.py`.
+当前已支持的前缀描述符包括：
 
-Current prefix descriptors include:
+- 前缀长度比例
+- 前缀累计质量比例
+- 平均疏水性
+- 平均极性
+- 酸性残基比例
+- 碱性残基比例
+- 芳香残基比例
+- 平均电荷指示
+- 剩余质量比例
+- 前体电荷比例
 
-- prefix length ratio
-- prefix mass ratio
-- average hydrophobicity
-- average polarity
-- acidic fraction
-- basic fraction
-- aromatic fraction
-- charge mean
-- remaining mass ratio
-- precursor charge ratio
+### 质量约束偏置
 
-### Mass-constraint bias
+实现位置：`instanovo/transformer/model.py`
 
-Implemented in `instanovo/transformer/model.py`.
+该偏置使用的信息包括：
 
-The bias uses:
+- 前体质量
+- 当前前缀累计质量
+- 候选残基质量
+- 在剩余质量容差下 `EOS` 是否合理
 
-- precursor mass
-- current prefix mass
-- candidate residue masses
-- EOS validity under remaining mass tolerance
+## 验证结果
 
-## Validation Results
+### 7-seed 验证
 
-### 7-seed validation
-
-Main result file:
+主要结果文件：
 
 - `artifacts/ms_proteometools_large_mass_constraint_feature_combo_multiseed_v2_7seeds/summary.json`
 
-Seeds used:
+使用的种子：
 
 - `3 7 11 17 23 29 37`
 
-Dataset used:
+使用的数据：
 
 - `data/ms_proteometools_large/train.parquet`
 - `data/ms_proteometools_large/validation.parquet`
 
-Aggregate validation metrics:
+聚合后的验证指标如下：
 
-| Configuration | Validation Loss | Token Accuracy |
+| 配置 | Validation Loss | Token Accuracy |
 | --- | ---: | ---: |
 | `baseline` | `2.7722` | `0.1816` |
 | `mass_constraint` | `2.6947` | `0.1838` |
 | `residue_features_mass_constraint` | `2.6963` | `0.1849` |
 | `residue_and_prefix_features_mass_constraint` | `2.6803` | `0.1885` |
 
-### Interpretation
+### 结果解读
 
-Relative to the plain baseline:
+相对原始 `baseline`：
 
-- `mass_constraint` wins on loss for `7/7` seeds and on accuracy for `4/7` seeds
-- `residue_features_mass_constraint` wins on loss for `7/7` seeds and on accuracy for `6/7` seeds
-- `residue_and_prefix_features_mass_constraint` wins on loss for `7/7` seeds and on accuracy for `6/7` seeds
+- `mass_constraint`：loss 在 `7/7` 个 seed 上更好，accuracy 在 `4/7` 个 seed 上更好
+- `residue_features_mass_constraint`：loss 在 `7/7` 个 seed 上更好，accuracy 在 `6/7` 个 seed 上更好
+- `residue_and_prefix_features_mass_constraint`：loss 在 `7/7` 个 seed 上更好，accuracy 在 `6/7` 个 seed 上更好
 
-Relative to `mass_constraint`:
+相对纯 `mass_constraint`：
 
 - `residue_features_mass_constraint`
-  - mean loss change: `-0.0016` worse
-  - mean accuracy change: `+0.0012` better
-  - mixed tradeoff, not the best final choice
+  - 平均 loss 变化：`-0.0016`，略差
+  - 平均 accuracy 变化：`+0.0012`，略好
+  - 是一个有取舍的版本，但不是当前最优
 - `residue_and_prefix_features_mass_constraint`
-  - mean loss improvement: `+0.0144`
-  - mean accuracy improvement: `+0.0047`
-  - loss wins: `7/7`
-  - accuracy wins: `6/7`
+  - 平均 loss 改善：`+0.0144`
+  - 平均 accuracy 改善：`+0.0047`
+  - loss：`7/7` 全胜
+  - accuracy：`6/7` 胜出
 
-### Current conclusion
+### 当前结论
 
-The current strongest validated setup is:
+当前最强、且经过更大范围验证的配置是：
 
 `mass_constraint + residue_features + prefix_features`
 
-This is stronger than:
+它同时优于：
 
-- the original baseline
-- pure mass constraint
-- mass constraint plus residue features only
+- 原始 baseline
+- 仅使用质量约束
+- 质量约束 + 残基特征
 
-## Current Recommended Configuration
+## 当前推荐配置
 
-The current recommended experiment configuration is:
+当前推荐的实验配置如下：
 
 ```yaml
 use_residue_features: true
@@ -185,11 +190,14 @@ mass_constraint_strength: 4.0
 mass_constraint_tolerance: 0.5
 ```
 
-This should be treated as the current best research configuration, not yet as a permanent production default.
+这套配置目前应视为：
 
-## How To Run
+- 当前最优的研究配置
+- 还不是永久性的生产默认配置
 
-### 1. Download the public dataset
+## 运行指南
+
+### 1. 下载公开数据
 
 ```bash
 UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.download_ms_proteometools \
@@ -199,7 +207,7 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.download_ms_proteo
   --test-rows 1024
 ```
 
-### 2. Run a compact ablation
+### 2. 跑一轮紧凑型消融实验
 
 ```bash
 UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.run_ms_proteometools_ablation \
@@ -218,7 +226,7 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.run_ms_proteometoo
   --configs baseline mass_constraint residue_features_mass_constraint residue_and_prefix_features_mass_constraint
 ```
 
-### 3. Run multi-seed validation
+### 3. 跑多 seed 验证
 
 ```bash
 UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.validate_ms_proteometools_multiseed \
@@ -238,43 +246,43 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.validate_ms_proteo
   --seeds 3 7 11 17 23 29 37
 ```
 
-## Files To Know
+## 关键文件
 
-Core implementation:
+核心实现：
 
 - `instanovo/transformer/model.py`
 - `instanovo/utils/residue_features.py`
 
-Experiment scripts:
+实验脚本：
 
 - `instanovo/scripts/download_ms_proteometools.py`
 - `instanovo/scripts/run_ms_proteometools_ablation.py`
 - `instanovo/scripts/validate_ms_proteometools_multiseed.py`
 
-Tests:
+测试：
 
 - `tests/unit_test/transformer_test/feature_fusion_test.py`
 - `tests/unit_test/transformer_test/model_test.py`
 - `tests/unit_test/utils_test/residue_features_test.py`
 
-## Next Steps
+## 下一步规划
 
-The next recommended work items are:
+建议接下来按下面顺序推进：
 
-1. Add a dedicated experiment config file for the current best setup.
+1. 为当前最优方案补一个独立的实验配置文件。
 
-2. Validate on a larger public split or on the full available public dataset instead of the compact `4096/1024` subset.
+2. 在更大的公开数据规模上继续验证，而不是只停留在当前 `4096/1024` 的紧凑子集。
 
-3. Move beyond teacher-forcing validation and evaluate decoding-level metrics:
+3. 从 teacher-forcing 验证进一步扩展到真实解码指标：
 
-- peptide-level accuracy
-- amino-acid precision and recall
-- precursor consistency under greedy or beam decoding
+- 肽段级准确率
+- 氨基酸级 precision / recall
+- greedy / beam decoding 下的前体一致性
 
-4. Run a final ablation isolating exactly where the gain comes from:
+4. 继续保留关键消融组：
 
 - `mass_constraint`
 - `mass_constraint + residue_features`
 - `mass_constraint + residue_features + prefix_features`
 
-5. If the decoding metrics confirm the current trend, promote this setup as the new default research baseline for follow-up work.
+5. 如果后续解码级指标也保持同样趋势，就可以把这套方案作为新的研究 baseline 继续往下做。

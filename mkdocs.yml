@@ -106,7 +106,7 @@ nav:
   - Explanation:
       - Performance: explanation/performance.md
       - SpectrumDataFrame: explanation/spectrum_data_frame.md
-      - Transformer Feature Fusion Upgrade: explanation/transformer_feature_fusion_upgrade.md
+      - Transformer 特征融合升级说明: explanation/transformer_feature_fusion_upgrade.md
   - Blog:
       - Introducing the next generation of InstaNovo models: blog/introducing-the-next-generation-of-instanovo-models.md
       - Introducing InstaNovo-P: blog/introducing-instanovo-p-a-de-novo-sequencing-model-for-phosphoproteomics.md
