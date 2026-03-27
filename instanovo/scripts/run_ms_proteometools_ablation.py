@@ -68,6 +68,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--feature-dropout", type=float, default=0.05)
     parser.add_argument("--residue-feature-scale-init", type=float, default=0.15)
     parser.add_argument("--prefix-feature-scale-init", type=float, default=0.05)
+    parser.add_argument("--residue-feature-set", type=str, default="v1")
+    parser.add_argument("--prefix-feature-set", type=str, default="v1")
+    parser.add_argument("--mass-constraint-strength", type=float, default=8.0)
+    parser.add_argument("--mass-constraint-tolerance", type=float, default=0.5)
+    parser.add_argument(
+        "--configs",
+        nargs="+",
+        choices=[
+            "baseline",
+            "mass_constraint",
+            "residue_features",
+            "residue_features_mass_constraint",
+            "residue_and_prefix_features",
+            "residue_and_prefix_features_mass_constraint",
+        ],
+        default=["baseline", "residue_features", "residue_and_prefix_features"],
+    )
     return parser.parse_args()
 
 
@@ -121,6 +138,11 @@ def build_model(
     feature_dropout: float,
     residue_feature_scale_init: float,
     prefix_feature_scale_init: float,
+    residue_feature_set: str,
+    prefix_feature_set: str,
+    use_mass_constraint_bias: bool,
+    mass_constraint_strength: float,
+    mass_constraint_tolerance: float,
 ) -> InstaNovo:
     """Construct one model variant for the ablation comparison."""
     return InstaNovo(
@@ -138,6 +160,11 @@ def build_model(
         feature_dropout=feature_dropout,
         residue_feature_scale_init=residue_feature_scale_init,
         prefix_feature_scale_init=prefix_feature_scale_init,
+        residue_feature_set=residue_feature_set,
+        prefix_feature_set=prefix_feature_set,
+        use_mass_constraint_bias=use_mass_constraint_bias,
+        mass_constraint_strength=mass_constraint_strength,
+        mass_constraint_tolerance=mass_constraint_tolerance,
     )
 
 
@@ -240,14 +267,18 @@ def main() -> None:
     residue_set = build_residue_set()
     train_loader, valid_loader = build_dataloaders(args.data_dir, residue_set, args.batch_size)
 
-    configs = [
-        ("baseline", False, False),
-        ("residue_features", True, False),
-        ("residue_and_prefix_features", True, True),
-    ]
+    config_map = {
+        "baseline": ("baseline", False, False, False),
+        "mass_constraint": ("mass_constraint", False, False, True),
+        "residue_features": ("residue_features", True, False, False),
+        "residue_features_mass_constraint": ("residue_features_mass_constraint", True, False, True),
+        "residue_and_prefix_features": ("residue_and_prefix_features", True, True, False),
+        "residue_and_prefix_features_mass_constraint": ("residue_and_prefix_features_mass_constraint", True, True, True),
+    }
+    configs = [config_map[name] for name in args.configs]
 
     results = []
-    for name, use_residue_features, use_prefix_features in configs:
+    for name, use_residue_features, use_prefix_features, use_mass_constraint_bias in configs:
         set_seed(args.seed)
         model = build_model(
             residue_set=residue_set,
@@ -259,6 +290,11 @@ def main() -> None:
             feature_dropout=args.feature_dropout,
             residue_feature_scale_init=args.residue_feature_scale_init,
             prefix_feature_scale_init=args.prefix_feature_scale_init,
+            residue_feature_set=args.residue_feature_set,
+            prefix_feature_set=args.prefix_feature_set,
+            use_mass_constraint_bias=use_mass_constraint_bias,
+            mass_constraint_strength=args.mass_constraint_strength,
+            mass_constraint_tolerance=args.mass_constraint_tolerance,
         )
         results.append(
             run_experiment(

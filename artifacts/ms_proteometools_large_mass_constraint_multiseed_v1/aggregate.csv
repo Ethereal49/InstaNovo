@@ -1,0 +1,5 @@
+name,metric,mean,std,min,max
+baseline,validation_loss,2.775981,0.009509,2.766530,2.788991
+baseline,validation_token_accuracy,0.180465,0.000952,0.179436,0.181732
+mass_constraint,validation_loss,2.710642,0.003063,2.707245,2.714668
+mass_constraint,validation_token_accuracy,0.180122,0.003191,0.175795,0.183394

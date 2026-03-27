@@ -1,0 +1,7 @@
+name,metric,mean,std,min,max
+baseline,validation_loss,2.542018,0.013279,2.531298,2.560732
+baseline,validation_token_accuracy,0.200799,0.009590,0.188227,0.211491
+residue_features,validation_loss,2.545859,0.014793,2.526136,2.561763
+residue_features,validation_token_accuracy,0.200329,0.010258,0.189989,0.214311
+residue_and_prefix_features,validation_loss,2.544869,0.014741,2.525284,2.560846
+residue_and_prefix_features,validation_token_accuracy,0.200211,0.010377,0.189637,0.214311

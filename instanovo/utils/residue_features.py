@@ -18,6 +18,12 @@ RESIDUE_FEATURE_NAMES: Final[tuple[str, ...]] = (
     "aromatic_indicator",
 )
 
+RESIDUE_FEATURE_SETS: Final[dict[str, tuple[int, ...]]] = {
+    "v1": tuple(range(len(RESIDUE_FEATURE_NAMES))),
+    "mass_only": (0,),
+    "mass_charge": (0, 6),
+}
+
 
 # Values are approximate canonical amino-acid descriptors used to build a
 # stable, fixed-size feature table for every residue token in the vocabulary.
@@ -233,6 +239,13 @@ FEATURE_STDS: Final[dict[str, float]] = {
 def get_residue_feature_dim() -> int:
     """Return the size of the residue physicochemical feature vector."""
     return len(RESIDUE_FEATURE_NAMES)
+
+
+def get_residue_feature_indices(feature_set: str = "v1") -> tuple[int, ...]:
+    """Return column indices for a named residue feature subset."""
+    if feature_set not in RESIDUE_FEATURE_SETS:
+        raise ValueError(f"Unsupported residue feature set '{feature_set}'.")
+    return RESIDUE_FEATURE_SETS[feature_set]
 
 
 def build_residue_feature_table(residue_set: ResidueSet) -> torch.Tensor:

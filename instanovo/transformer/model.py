@@ -36,11 +36,26 @@ from instanovo.utils.file_downloader import download_file
 from instanovo.utils.residue_features import (
     build_residue_feature_table,
     build_residue_feature_table_raw,
-    get_residue_feature_dim,
+    get_residue_feature_indices,
 )
 from instanovo.utils.residues import ResidueSet
 
 MODEL_TYPE = "transformer"
+PREFIX_FEATURE_SETS = {
+    "v1": (
+        "prefix_length_ratio",
+        "prefix_mass_ratio",
+        "avg_hydrophobicity",
+        "avg_polarity",
+        "acidic_fraction",
+        "basic_fraction",
+        "aromatic_fraction",
+        "charge_mean",
+        "remaining_ratio",
+        "precursor_charge_ratio",
+    ),
+    "mass_only": ("prefix_length_ratio", "prefix_mass_ratio", "remaining_ratio", "precursor_charge_ratio"),
+}
 
 
 logger = ColorLog(console, __name__).logger
@@ -70,6 +85,9 @@ class InstaNovo(nn.Module, Decodable):
         prefix_feature_set: str = "v1",
         residue_feature_scale_init: float = 0.15,
         prefix_feature_scale_init: float = 0.05,
+        use_mass_constraint_bias: bool = False,
+        mass_constraint_strength: float = 8.0,
+        mass_constraint_tolerance: float = 0.5,
     ) -> None:
         super().__init__()
         self._residue_set = residue_set
@@ -80,14 +98,21 @@ class InstaNovo(nn.Module, Decodable):
         self.use_prefix_features = use_prefix_features
         self.residue_feature_set = residue_feature_set
         self.prefix_feature_set = prefix_feature_set
-        self.prefix_feature_dim = 10
-        self.residue_feature_dim = get_residue_feature_dim()
+        if self.prefix_feature_set not in PREFIX_FEATURE_SETS:
+            raise ValueError(f"Unsupported prefix_feature_set '{self.prefix_feature_set}'.")
+        self.prefix_feature_names = PREFIX_FEATURE_SETS[self.prefix_feature_set]
+        self.prefix_feature_dim = len(self.prefix_feature_names)
+        self.residue_feature_indices = get_residue_feature_indices(self.residue_feature_set)
+        self.residue_feature_dim = len(self.residue_feature_indices)
 
         if feature_fusion != "add":
             raise ValueError(f"Unsupported feature_fusion '{feature_fusion}'. Only 'add' is supported.")
         self.feature_fusion = feature_fusion
         self.residue_feature_scale_init = residue_feature_scale_init
         self.prefix_feature_scale_init = prefix_feature_scale_init
+        self.use_mass_constraint_bias = use_mass_constraint_bias
+        self.mass_constraint_strength = mass_constraint_strength
+        self.mass_constraint_tolerance = mass_constraint_tolerance
 
         self.latent_spectrum = nn.Parameter(torch.randn(1, 1, dim_model))
 
@@ -117,7 +142,8 @@ class InstaNovo(nn.Module, Decodable):
 
         # Decoder
         self.aa_embed = nn.Embedding(self.vocab_size, dim_model, padding_idx=0)
-        self.register_buffer("residue_feature_table", build_residue_feature_table(residue_set))
+        full_residue_feature_table = build_residue_feature_table(residue_set)
+        self.register_buffer("residue_feature_table", full_residue_feature_table[:, self.residue_feature_indices])
         self.register_buffer("residue_feature_table_raw", build_residue_feature_table_raw(residue_set))
         self.register_buffer("residue_mass_lookup", self.residue_feature_table_raw[:, 0])
         self.register_buffer("residue_hydrophobicity_lookup", self.residue_feature_table_raw[:, 1])
@@ -126,9 +152,15 @@ class InstaNovo(nn.Module, Decodable):
         self.register_buffer("residue_aromatic_lookup", self.residue_feature_table_raw[:, 7])
         self.residue_feature_proj = nn.Linear(self.residue_feature_dim, dim_model)
         self.prefix_feature_proj = nn.Linear(self.prefix_feature_dim, dim_model)
+        self.residue_feature_norm = nn.LayerNorm(dim_model)
+        self.prefix_feature_norm = nn.LayerNorm(dim_model)
         self.residue_feature_scale = nn.Parameter(torch.tensor(float(residue_feature_scale_init), dtype=torch.float32))
         self.prefix_feature_scale = nn.Parameter(torch.tensor(float(prefix_feature_scale_init), dtype=torch.float32))
         self.feature_dropout_layer = nn.Dropout(feature_dropout)
+        nn.init.zeros_(self.residue_feature_proj.weight)
+        nn.init.zeros_(self.residue_feature_proj.bias)
+        nn.init.zeros_(self.prefix_feature_proj.weight)
+        nn.init.zeros_(self.prefix_feature_proj.bias)
 
         self.aa_pos_embed = PositionalEncoding(dim_model, dropout, max_len=MAX_SEQUENCE_LENGTH)
 
@@ -146,6 +178,9 @@ class InstaNovo(nn.Module, Decodable):
 
         self.head = nn.Linear(dim_model, self.vocab_size)
         self.charge_encoder = nn.Embedding(max_charge, dim_model)
+        positive_residue_masses = self.residue_mass_lookup[self.residue_mass_lookup > 0]
+        min_residue_mass = float(positive_residue_masses.min().item()) if positive_residue_masses.numel() else 0.0
+        self.register_buffer("min_residue_mass", torch.tensor(min_residue_mass, dtype=torch.float32))
 
     @property
     def residue_set(self) -> ResidueSet:
@@ -238,6 +273,9 @@ class InstaNovo(nn.Module, Decodable):
             prefix_feature_set=config.get("prefix_feature_set", "v1"),
             residue_feature_scale_init=config.get("residue_feature_scale_init", 0.15),
             prefix_feature_scale_init=config.get("prefix_feature_scale_init", 0.05),
+            use_mass_constraint_bias=config.get("use_mass_constraint_bias", False),
+            mass_constraint_strength=config.get("mass_constraint_strength", 8.0),
+            mass_constraint_tolerance=config.get("mass_constraint_tolerance", 0.5),
         )
         missing_keys, unexpected_keys = model.load_state_dict(ckpt["state_dict"], strict=False)
         allowed_missing_prefixes = (
@@ -248,8 +286,11 @@ class InstaNovo(nn.Module, Decodable):
             "residue_polarity_lookup",
             "residue_charge_indicator_lookup",
             "residue_aromatic_lookup",
+            "min_residue_mass",
             "residue_feature_proj",
             "prefix_feature_proj",
+            "residue_feature_norm",
+            "prefix_feature_norm",
             "residue_feature_scale",
             "prefix_feature_scale",
         )
@@ -580,7 +621,8 @@ class InstaNovo(nn.Module, Decodable):
                 bos_mask = torch.zeros((y_mask.shape[0], 1), dtype=bool, device=y_mask.device)
                 y_mask = torch.cat([bos_mask, y_mask], dim=1)
 
-        y = self._build_decoder_inputs(y, precursors)
+        y_tokens = y
+        y = self._build_decoder_inputs(y_tokens, precursors)
         if y_mask is None:
             y_mask = ~y.sum(axis=2).bool()
 
@@ -597,7 +639,10 @@ class InstaNovo(nn.Module, Decodable):
             memory_key_padding_mask=x_mask,
         )
 
-        return self.head(y_hat)
+        logits = self.head(y_hat)
+        if self.use_mass_constraint_bias:
+            logits = logits + self._build_mass_constraint_bias(y_tokens, precursors)
+        return logits
 
     def _build_decoder_inputs(
         self,
@@ -605,13 +650,20 @@ class InstaNovo(nn.Module, Decodable):
         precursors: Float[PrecursorFeatures, " batch"] | None = None,
     ) -> Tensor:
         decoder_input = self.aa_embed(y)
+        has_feature_terms = False
         if self.use_residue_features:
             residue_features = self.residue_feature_table[y]
-            decoder_input = decoder_input + self.residue_feature_scale * self.residue_feature_proj(residue_features)
+            residue_bias = self.residue_feature_norm(self.residue_feature_proj(residue_features))
+            decoder_input = decoder_input + self.residue_feature_scale * residue_bias
+            has_feature_terms = True
         if self.use_prefix_features:
             prefix_features = self._build_prefix_features(y, precursors)
-            decoder_input = decoder_input + self.prefix_feature_scale * self.prefix_feature_proj(prefix_features)
-        return self.feature_dropout_layer(decoder_input)
+            prefix_bias = self.prefix_feature_norm(self.prefix_feature_proj(prefix_features))
+            decoder_input = decoder_input + self.prefix_feature_scale * prefix_bias
+            has_feature_terms = True
+        if has_feature_terms:
+            return self.feature_dropout_layer(decoder_input)
+        return decoder_input
 
     def _build_prefix_features(
         self,
@@ -670,21 +722,55 @@ class InstaNovo(nn.Module, Decodable):
         remaining_ratio = remaining_mass / safe_precursor_mass
         precursor_charge_ratio = precursor_charge / 10.0
 
-        return torch.stack(
-            [
-                prefix_length_ratio,
-                prefix_mass_ratio,
-                avg_hydrophobicity,
-                avg_polarity,
-                acidic_fraction,
-                basic_fraction,
-                aromatic_fraction,
-                charge_mean,
-                remaining_ratio,
-                precursor_charge_ratio.expand_as(remaining_ratio),
-            ],
-            dim=-1,
-        )
+        feature_map = {
+            "prefix_length_ratio": prefix_length_ratio,
+            "prefix_mass_ratio": prefix_mass_ratio,
+            "avg_hydrophobicity": avg_hydrophobicity,
+            "avg_polarity": avg_polarity,
+            "acidic_fraction": acidic_fraction,
+            "basic_fraction": basic_fraction,
+            "aromatic_fraction": aromatic_fraction,
+            "charge_mean": charge_mean,
+            "remaining_ratio": remaining_ratio,
+            "precursor_charge_ratio": precursor_charge_ratio.expand_as(remaining_ratio),
+        }
+        return torch.stack([feature_map[name] for name in self.prefix_feature_names], dim=-1)
+
+    def _build_mass_constraint_bias(
+        self,
+        y: Integer[Peptide, " batch"],
+        precursors: Float[PrecursorFeatures, " batch"] | None = None,
+    ) -> Tensor:
+        batch_size, seq_len = y.shape
+        device = y.device
+        dtype = self.aa_embed.weight.dtype
+        if precursors is None:
+            return torch.zeros((batch_size, seq_len, self.vocab_size), device=device, dtype=dtype)
+
+        valid_tokens = ((y != self.residue_set.PAD_INDEX) & (y != self.residue_set.SOS_INDEX) & (y != self.residue_set.EOS_INDEX)).to(dtype)
+        prefix_mask = torch.cat([torch.zeros((batch_size, 1), device=device, dtype=dtype), valid_tokens[:, :-1]], dim=1)
+        prefix_mass = torch.cumsum(self.residue_mass_lookup[y] * prefix_mask, dim=1)
+
+        precursor_mass = precursors[:, 0].to(dtype).unsqueeze(1)
+        remaining_mass = precursor_mass - H2O_MASS - prefix_mass
+        candidate_masses = self.residue_mass_lookup.to(dtype).view(1, 1, -1)
+        post_remaining = remaining_mass.unsqueeze(-1) - candidate_masses
+        tolerance = torch.tensor(self.mass_constraint_tolerance, device=device, dtype=dtype)
+        min_mass = self.min_residue_mass.to(device=device, dtype=dtype)
+
+        valid_finish = post_remaining.abs() <= tolerance
+        valid_continue = post_remaining >= (min_mass - tolerance)
+        valid_residue = (candidate_masses > 0) & (post_remaining >= -tolerance) & (valid_finish | valid_continue)
+
+        bias = torch.zeros((batch_size, seq_len, self.vocab_size), device=device, dtype=dtype)
+        invalid_penalty = torch.tensor(-self.mass_constraint_strength, device=device, dtype=dtype)
+        bias = torch.where(valid_residue, bias, invalid_penalty)
+
+        eos_valid = remaining_mass.abs() <= tolerance
+        bias[:, :, self.residue_set.EOS_INDEX] = torch.where(eos_valid, torch.zeros_like(remaining_mass), invalid_penalty)
+        bias[:, :, self.residue_set.PAD_INDEX] = invalid_penalty
+        bias[:, :, self.residue_set.SOS_INDEX] = invalid_penalty
+        return bias
 
     def _flash_encoder(self, x: Tensor, p: Tensor, x_mask: Tensor = None) -> tuple[Tensor, Tensor]:
         # Special mask for zero-indices

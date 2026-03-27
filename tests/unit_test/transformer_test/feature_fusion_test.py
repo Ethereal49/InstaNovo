@@ -103,3 +103,50 @@ def test_feature_fusion_supports_decoder_without_precursors() -> None:
     y = torch.tensor([[residue_set.residue_to_index["A"], residue_set.EOS_INDEX]])
     prefix_features = model._build_prefix_features(y, None)
     assert torch.allclose(prefix_features, torch.zeros_like(prefix_features))
+
+
+def test_feature_dropout_does_not_affect_baseline_decoder_inputs() -> None:
+    """Feature dropout should not alter plain decoder embeddings when features are disabled."""
+    residue_set = ResidueSet({"A": 71.03711, "D": 115.02694})
+    model = InstaNovo(
+        residue_set=residue_set,
+        dim_model=16,
+        n_head=4,
+        dim_feedforward=32,
+        encoder_layers=1,
+        decoder_layers=1,
+        dropout=0.0,
+        max_charge=2,
+        feature_dropout=0.9,
+        use_residue_features=False,
+        use_prefix_features=False,
+    )
+    model.train()
+    y = torch.tensor([[residue_set.residue_to_index["A"], residue_set.EOS_INDEX]])
+    decoder_inputs = model._build_decoder_inputs(y, None)
+    expected = model.aa_embed(y)
+    assert torch.allclose(decoder_inputs, expected)
+
+
+def test_mass_constraint_bias_penalizes_invalid_tokens() -> None:
+    """Mass-constraint bias should penalize residues and EOS that violate remaining mass."""
+    residue_set = ResidueSet({"A": 71.03711, "W": 186.07931})
+    model = InstaNovo(
+        residue_set=residue_set,
+        dim_model=16,
+        n_head=4,
+        dim_feedforward=32,
+        encoder_layers=1,
+        decoder_layers=1,
+        dropout=0.0,
+        max_charge=2,
+        use_mass_constraint_bias=True,
+        mass_constraint_strength=5.0,
+        mass_constraint_tolerance=0.5,
+    )
+    y = torch.tensor([[residue_set.SOS_INDEX]], dtype=torch.long)
+    precursors = torch.tensor([[100.0, 2.0, 51.0]], dtype=torch.float32)
+    bias = model._build_mass_constraint_bias(y, precursors)
+    assert bias.shape == torch.Size([1, 1, len(residue_set)])
+    assert float(bias[0, 0, residue_set.residue_to_index["W"]]) < 0
+    assert float(bias[0, 0, residue_set.EOS_INDEX]) < 0

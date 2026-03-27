@@ -1,0 +1,32 @@
+[
+  {
+    "strength": 4.0,
+    "tolerance": 0.5,
+    "validation_loss": 2.710840418934822,
+    "validation_token_accuracy": 0.18473959157828082
+  },
+  {
+    "strength": 6.0,
+    "tolerance": 0.5,
+    "validation_loss": 2.7037030309438705,
+    "validation_token_accuracy": 0.18363147063479499
+  },
+  {
+    "strength": 8.0,
+    "tolerance": 0.75,
+    "validation_loss": 2.7093694508075714,
+    "validation_token_accuracy": 0.185372803545987
+  },
+  {
+    "strength": 8.0,
+    "tolerance": 1.0,
+    "validation_loss": 2.714437887072563,
+    "validation_token_accuracy": 0.18553110653791358
+  },
+  {
+    "strength": 6.0,
+    "tolerance": 1.0,
+    "validation_loss": 2.7073540091514587,
+    "validation_token_accuracy": 0.18283995567516226
+  }
+]
