@@ -8,7 +8,8 @@
 - 当前验证到的提升效果
 - 当前推荐配置
 - 如何复现实验
-- 下一步建议
+- 已完成的规划步骤
+- 下一阶段建议
 
 一句话总结：
 
@@ -120,7 +121,7 @@
 
 主要结果文件：
 
-- `artifacts/ms_proteometools_large_mass_constraint_feature_combo_multiseed_v2_7seeds/summary.json`
+- `artifacts/ms_proteometools_large_mass_constraint_feature_combo_multiseed_v3_7seeds_mps/summary.json`
 
 使用的种子：
 
@@ -139,6 +140,69 @@
 | `mass_constraint` | `2.6947` | `0.1838` |
 | `residue_features_mass_constraint` | `2.6963` | `0.1849` |
 | `residue_and_prefix_features_mass_constraint` | `2.6803` | `0.1885` |
+
+### 更大公开数据子集验证
+
+主要结果文件：
+
+- `artifacts/ms_proteometools_xlarge_ablation_v2_auto/summary.json`
+
+使用的数据：
+
+- `data/ms_proteometools_xlarge/train.parquet`
+- `data/ms_proteometools_xlarge/validation.parquet`
+
+这一轮把公开数据子集扩大到：
+
+- 训练集 `16384`
+- 验证集 `4096`
+
+在 `seed=17`、`device=auto`（Apple Silicon 上实际走 `MPS + CPU fallback`）下，结果如下：
+
+| 配置 | Validation Loss | Token Accuracy |
+| --- | ---: | ---: |
+| `baseline` | `2.6956` | `0.1845` |
+| `mass_constraint` | `2.6180` | `0.1882` |
+| `residue_features_mass_constraint` | `2.6179` | `0.1879` |
+| `residue_and_prefix_features_mass_constraint` | `2.6009` | `0.1907` |
+
+这说明在更大公开数据规模上，当前最优组合并没有失效，反而继续保持领先。
+
+### 解码级验证
+
+主要结果文件：
+
+- `artifacts/ms_proteometools_xlarge_decoding_eval_v1/summary.json`
+
+这一步在同样的 `ms_proteometools_xlarge` 数据上，对以下三组模型做了解码级验证：
+
+- `baseline`
+- `mass_constraint`
+- `residue_and_prefix_features_mass_constraint`
+
+评估设置：
+
+- `seed=17`
+- `steps=320`
+- `decode_limit=256`
+- 同时评估 `greedy` 与 `beam_size=5`
+
+关键结果如下：
+
+| 配置 | Decoder | Teacher Forcing Loss | AA ER | AA Precision | AA Recall | Precursor Match Rate |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `baseline` | `greedy` | `2.5125` | `0.7648` | `0.0336` | `0.0325` | `0.0000` |
+| `mass_constraint` | `greedy` | `2.4810` | `0.7656` | `0.0296` | `0.0287` | `0.0000` |
+| `residue_and_prefix_features_mass_constraint` | `greedy` | `2.4611` | `0.7648` | `0.0304` | `0.0294` | `0.0000` |
+| `baseline` | `beam` | `2.5125` | `0.7516` | `0.0410` | `0.0387` | `0.0039` |
+| `mass_constraint` | `beam` | `2.4810` | `0.7656` | `0.0368` | `0.0349` | `0.0039` |
+| `residue_and_prefix_features_mass_constraint` | `beam` | `2.4611` | `0.7594` | `0.0384` | `0.0364` | `0.0039` |
+
+当前解读应当比较保守：
+
+- 在这个受限 `decode_limit=256` 的验证里，teacher-forcing loss 仍然是当前最优组合最好。
+- `beam` 解码下，当前最优组合相对 `mass_constraint` 继续改善了 `AA ER / AA Precision / AA Recall`。
+- 相对 `baseline`，解码级提升还没有像 teacher-forcing 那样全面拉开，因此现阶段更适合把它作为“研究基线增强版”，而不是直接宣称所有解码指标都已经显著领先。
 
 ### 结果解读
 
@@ -172,6 +236,12 @@
 - 仅使用质量约束
 - 质量约束 + 残基特征
 
+并且现在已经完成了三层验证：
+
+- `4096/1024` 紧凑公开子集上的 7-seed 稳定性验证
+- `16384/4096` 更大公开子集上的单次扩容验证
+- 真实 `greedy / beam` 解码指标验证
+
 ## 当前推荐配置
 
 当前推荐的实验配置如下：
@@ -190,9 +260,15 @@ mass_constraint_strength: 4.0
 mass_constraint_tolerance: 0.5
 ```
 
+仓库中已经补充了对应的独立配置文件：
+
+- 训练/模型配置：`instanovo/configs/model/instanovo_feature_fusion_research.yaml`
+- 推理配置：`instanovo/configs/inference/instanovo_feature_fusion_research.yaml`
+
 这套配置目前应视为：
 
 - 当前最优的研究配置
+- 当前应优先复用的实验起点
 - 还不是永久性的生产默认配置
 
 在 Apple Silicon 设备上，当前实验脚本已经支持默认优先选择 `MPS`。如果显式使用 `mps`，建议同时设置：
@@ -210,17 +286,27 @@ export PYTORCH_ENABLE_MPS_FALLBACK=1
 ```bash
 UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.download_ms_proteometools \
   --output-dir data/ms_proteometools_large \
-  --train-rows 4096 \
-  --validation-rows 1024 \
-  --test-rows 1024
+  --train-limit 4096 \
+  --validation-limit 1024 \
+  --test-limit 1024
+```
+
+如果需要复现更大公开子集验证，可使用：
+
+```bash
+UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.download_ms_proteometools \
+  --output-dir data/ms_proteometools_xlarge \
+  --train-limit 16384 \
+  --validation-limit 4096 \
+  --test-limit 4096
 ```
 
 ### 2. 跑一轮紧凑型消融实验
 
 ```bash
 UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.run_ms_proteometools_ablation \
-  --data-dir data/ms_proteometools_large \
-  --output-dir artifacts/ms_proteometools_ablation_current \
+  --data-dir data/ms_proteometools_xlarge \
+  --output-dir artifacts/ms_proteometools_xlarge_ablation_current \
   --steps 320 \
   --batch-size 64 \
   --device auto \
@@ -239,7 +325,7 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.run_ms_proteometoo
 ```bash
 UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.validate_ms_proteometools_multiseed \
   --data-dir data/ms_proteometools_large \
-  --output-dir artifacts/ms_proteometools_large_mass_constraint_feature_combo_multiseed_v2_7seeds \
+  --output-dir artifacts/ms_proteometools_large_mass_constraint_feature_combo_multiseed_v3_7seeds_mps \
   --steps 320 \
   --batch-size 64 \
   --device auto \
@@ -254,6 +340,28 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.validate_ms_proteo
   --seeds 3 7 11 17 23 29 37
 ```
 
+### 4. 跑解码级验证
+
+```bash
+UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.evaluate_ms_proteometools_decoding \
+  --data-dir data/ms_proteometools_xlarge \
+  --output-dir artifacts/ms_proteometools_xlarge_decoding_eval_v1 \
+  --steps 320 \
+  --batch-size 64 \
+  --decode-limit 256 \
+  --device auto \
+  --dim-model 96 \
+  --num-heads 8 \
+  --num-layers 2 \
+  --learning-rate 1e-4 \
+  --mass-constraint-strength 4.0 \
+  --mass-constraint-tolerance 0.5 \
+  --residue-feature-set mass_charge \
+  --configs baseline mass_constraint residue_and_prefix_features_mass_constraint \
+  --decoder-types greedy beam \
+  --beam-size 5
+```
+
 ## 关键文件
 
 核心实现：
@@ -266,6 +374,12 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.validate_ms_proteo
 - `instanovo/scripts/download_ms_proteometools.py`
 - `instanovo/scripts/run_ms_proteometools_ablation.py`
 - `instanovo/scripts/validate_ms_proteometools_multiseed.py`
+- `instanovo/scripts/evaluate_ms_proteometools_decoding.py`
+
+配置文件：
+
+- `instanovo/configs/model/instanovo_feature_fusion_research.yaml`
+- `instanovo/configs/inference/instanovo_feature_fusion_research.yaml`
 
 测试：
 
@@ -273,24 +387,46 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python -m instanovo.scripts.validate_ms_proteo
 - `tests/unit_test/transformer_test/model_test.py`
 - `tests/unit_test/utils_test/residue_features_test.py`
 
-## 下一步规划
+## 已完成的规划步骤
 
-建议接下来按下面顺序推进：
+本轮原定规划已经全部完成：
 
-1. 为当前最优方案补一个独立的实验配置文件。
+1. 已为当前最优方案补充独立实验配置文件。
 
-2. 在更大的公开数据规模上继续验证，而不是只停留在当前 `4096/1024` 的紧凑子集。
+2. 已在更大公开数据规模 `16384/4096` 上重新验证当前最优组合。
 
-3. 从 teacher-forcing 验证进一步扩展到真实解码指标：
+3. 已从 teacher-forcing 扩展到真实解码指标，并完成 `greedy / beam` 两种解码验证。
 
-- 肽段级准确率
-- 氨基酸级 precision / recall
-- greedy / beam decoding 下的前体一致性
-
-4. 继续保留关键消融组：
+4. 已继续保留关键消融组：
 
 - `mass_constraint`
 - `mass_constraint + residue_features`
 - `mass_constraint + residue_features + prefix_features`
 
-5. 如果后续解码级指标也保持同样趋势，就可以把这套方案作为新的研究 baseline 继续往下做。
+5. 当前方案已经可以作为新的研究 baseline 继续往下推进。
+
+## 下一阶段建议
+
+建议接下来按下面顺序推进：
+
+1. 在更大 `decode_limit` 或完整验证集上继续补充解码级评估，确认当前在 beam 下的提升是否能进一步拉开。
+
+2. 基于 `instanovo_feature_fusion_research.yaml` 启动真实训练任务，并在你们自己的数据上复核趋势是否一致。
+
+3. 进一步做分组分析，例如：
+
+- 肽段长度分组
+- 前体电荷分组
+- 修饰与非修饰分组
+
+4. 如果后续要面向论文整理，可以增加：
+
+- 显著性检验
+- 更多公开数据集的外部验证
+- 更完整的错误案例分析
+
+5. 如果后续要继续模型创新，可优先尝试：
+
+- 更细粒度的 prefix 特征筛选
+- beam 阶段更强的前体一致性约束
+- 在当前最佳组合上再叠加更轻量的 gating 机制

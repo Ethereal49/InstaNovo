@@ -1,0 +1,15 @@
+defaults:
+  - instanovo_8M
+  - _self_
+
+use_residue_features: True
+use_prefix_features: True
+residue_feature_set: mass_charge
+prefix_feature_set: v1
+feature_fusion: add
+feature_dropout: 0.05
+residue_feature_scale_init: 0.15
+prefix_feature_scale_init: 0.05
+use_mass_constraint_bias: True
+mass_constraint_strength: 4.0
+mass_constraint_tolerance: 0.5

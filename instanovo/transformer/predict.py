@@ -51,6 +51,11 @@ class TransformerPredictor(AccelerateDeNovoPredictor):
             "feature_fusion",
             "residue_feature_set",
             "prefix_feature_set",
+            "residue_feature_scale_init",
+            "prefix_feature_scale_init",
+            "use_mass_constraint_bias",
+            "mass_constraint_strength",
+            "mass_constraint_tolerance",
         ):
             if key in self.config:
                 override_config[key] = self.config[key]

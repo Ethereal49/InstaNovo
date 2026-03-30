@@ -1,0 +1,25 @@
+# Full public ms_proteometools split exported from Hugging Face parquet files.
+
+defaults:
+  - default
+  - _self_
+
+train_path: data/ms_proteometools_full/train/*.parquet
+valid_path: data/ms_proteometools_full/validation/*.parquet
+
+preshuffle_across_shards: False
+perform_data_checks: True
+validate_precursor_mass: False
+lazy_loading: False
+verbose_loading: True
+max_shard_size: 1_000_000
+valid_subset_of_train:
+blacklist:
+train_partition:
+valid_partition:
+
+column_remapping:
+
+residue_remapping:
+  "R(+0.984016)": "R[UNIMOD:7]"
+  "P(+15.994915)": "P[UNIMOD:35]"

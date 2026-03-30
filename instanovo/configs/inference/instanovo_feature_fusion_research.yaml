@@ -1,0 +1,17 @@
+defaults:
+  - default
+  - _self_
+
+# Recommended inference-time overrides for the current
+# feature-fusion research baseline.
+use_residue_features: True
+use_prefix_features: True
+feature_dropout: 0.05
+feature_fusion: add
+residue_feature_set: mass_charge
+prefix_feature_set: v1
+residue_feature_scale_init: 0.15
+prefix_feature_scale_init: 0.05
+use_mass_constraint_bias: True
+mass_constraint_strength: 4.0
+mass_constraint_tolerance: 0.5

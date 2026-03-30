@@ -1,0 +1,93 @@
+{
+  "seed": 17,
+  "steps": 320,
+  "batch_size": 64,
+  "decode_limit": 256,
+  "data_dir": "/Users/ethereal/Documents/Code/InstaNovo/data/ms_proteometools_xlarge",
+  "results": [
+    {
+      "name": "baseline",
+      "teacher_forcing_loss": 2.5125070214271545,
+      "aa_er": 0.764819837272375,
+      "aa_prec": 0.03364036844213056,
+      "aa_recall": 0.03254552499031383,
+      "pep_prec": 0.0,
+      "pep_recall": 0.0,
+      "auc": 0.0,
+      "meets_precursor_rate": 0.0,
+      "decoded_rows": 256,
+      "decoder_type": "greedy",
+      "beam_size": 1
+    },
+    {
+      "name": "baseline",
+      "teacher_forcing_loss": 2.5125070214271545,
+      "aa_er": 0.7516466485858194,
+      "aa_prec": 0.04103405826836274,
+      "aa_recall": 0.03874467260751647,
+      "pep_prec": 0.0,
+      "pep_recall": 0.0,
+      "auc": 0.0,
+      "meets_precursor_rate": 0.00390625,
+      "decoded_rows": 256,
+      "decoder_type": "beam",
+      "beam_size": 5
+    },
+    {
+      "name": "mass_constraint",
+      "teacher_forcing_loss": 2.480950891971588,
+      "aa_er": 0.7655947307245253,
+      "aa_prec": 0.029623698959167333,
+      "aa_recall": 0.028671057729562185,
+      "pep_prec": 0.0,
+      "pep_recall": 0.0,
+      "auc": 0.0,
+      "meets_precursor_rate": 0.0,
+      "decoded_rows": 256,
+      "decoder_type": "greedy",
+      "beam_size": 1
+    },
+    {
+      "name": "mass_constraint",
+      "teacher_forcing_loss": 2.480950891971588,
+      "aa_er": 0.7655947307245253,
+      "aa_prec": 0.03680981595092025,
+      "aa_recall": 0.03487020534676482,
+      "pep_prec": 0.0,
+      "pep_recall": 0.0,
+      "auc": 0.0,
+      "meets_precursor_rate": 0.00390625,
+      "decoded_rows": 256,
+      "decoder_type": "beam",
+      "beam_size": 5
+    },
+    {
+      "name": "residue_and_prefix_features_mass_constraint",
+      "teacher_forcing_loss": 2.4610677361488342,
+      "aa_er": 0.764819837272375,
+      "aa_prec": 0.030436523828594315,
+      "aa_recall": 0.029445951181712515,
+      "pep_prec": 0.0,
+      "pep_recall": 0.0,
+      "auc": 0.0,
+      "meets_precursor_rate": 0.0,
+      "decoded_rows": 256,
+      "decoder_type": "greedy",
+      "beam_size": 1
+    },
+    {
+      "name": "residue_and_prefix_features_mass_constraint",
+      "teacher_forcing_loss": 2.4610677361488342,
+      "aa_er": 0.7593955831073227,
+      "aa_prec": 0.03835169318645451,
+      "aa_recall": 0.03641999225106548,
+      "pep_prec": 0.0,
+      "pep_recall": 0.0,
+      "auc": 0.0,
+      "meets_precursor_rate": 0.00390625,
+      "decoded_rows": 256,
+      "decoder_type": "beam",
+      "beam_size": 5
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+defaults:
+  - instanovo
+  - dataset: ms_proteometools_full
+  - model: instanovo_feature_fusion_public_8m
+  - _self_
+
+run_name: instanovo_feature_fusion_public_full
+tags:
+  - public-full
+  - feature-fusion
+
+tb_summarywriter: "./logs/instanovo/instanovo-feature-fusion-public-full"
+
+seed: 101
+warmup_iters: 10_000
+learning_rate: 1e-4
+weight_decay: 0.0
+train_batch_size: 64
+grad_accumulation: 1
+gradient_clip_val: 10.0
+predict_batch_size: 64
+lr_scheduler: cosine
+
+num_workers: 0
+pin_memory: False
+prefetch_factor:
+use_shuffle_buffer: True
+shuffle_buffer_size: 100_000
+
+compile_model: False
+force_cpu: False
+fp16: False
+mps: True
+force_fp32: True
+
+training_steps: 20_000
+num_sanity_val_steps: 5
+validate_before_training: True
+console_logging_steps: 500
+tensorboard_logging_steps: 200
+use_neptune: False
+
+enable_verbose_logging: False
+enable_verbose_accelerate: False
+enable_verbose_s3: False
+
+train_subset: 1.0
+valid_subset: 0.1
+
+validation_interval: 2_000
+
+save_model: True
+keep_model_every_interval: False
+save_accelerator_state: False
+keep_accelerator_every_interval: False
+model_save_folder_path: "checkpoints/instanovo-feature-fusion-public-full"
+checkpoint_interval: 2_000
+checkpoint_metric: "valid_loss"
+checkpoint_metric_mode: "min"
+
+resume_accelerator_state:
+resume_checkpoint_path:

@@ -1,0 +1,5 @@
+name,train_loss_start,train_loss_end,train_loss_min,validation_loss,validation_token_accuracy
+baseline,3.275295,2.676164,2.572054,2.695645,0.184473
+mass_constraint,3.374694,2.608826,2.504286,2.617974,0.188186
+residue_features_mass_constraint,3.383432,2.597324,2.513861,2.617920,0.187922
+residue_and_prefix_features_mass_constraint,3.383432,2.577897,2.496979,2.600878,0.190743

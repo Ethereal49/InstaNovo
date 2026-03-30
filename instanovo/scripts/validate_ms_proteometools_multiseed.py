@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from statistics import mean, pstdev
 
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+
 import torch
 
 from instanovo.scripts.run_ms_proteometools_ablation import (

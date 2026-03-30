@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from typing import TypedDict
 
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader

@@ -52,6 +52,11 @@ class TransformerTrainer(AccelerateDeNovoTrainer):
             feature_fusion=config.get("feature_fusion", "add"),
             residue_feature_set=config.get("residue_feature_set", "v1"),
             prefix_feature_set=config.get("prefix_feature_set", "v1"),
+            residue_feature_scale_init=config.get("residue_feature_scale_init", 0.15),
+            prefix_feature_scale_init=config.get("prefix_feature_scale_init", 0.05),
+            use_mass_constraint_bias=config.get("use_mass_constraint_bias", False),
+            mass_constraint_strength=config.get("mass_constraint_strength", 8.0),
+            mass_constraint_tolerance=config.get("mass_constraint_tolerance", 0.5),
         )
         return model
 
