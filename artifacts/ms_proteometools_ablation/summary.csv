@@ -1,4 +1,0 @@
-name,train_loss_start,train_loss_end,train_loss_min,validation_loss,validation_token_accuracy
-baseline,3.242441,2.333238,2.131657,2.532498,0.213253
-residue_features,3.222982,2.335182,2.138172,2.546313,0.195629
-residue_and_prefix_features,3.257209,2.560322,2.406447,2.577987,0.207966

@@ -194,3 +194,13 @@ tests/instanovo_test_resources*
 
 # Obsidian vault
 .obsidian
+
+# Node.js dependencies
+node_modules/
+
+# macOS system files
+.DS_Store
+
+# Local presentation scratch artifacts
+artifacts/slides/
+artifacts/denovo_feature_slide/

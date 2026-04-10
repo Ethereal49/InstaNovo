@@ -1,9 +1,0 @@
-name,metric,mean,std,min,max
-baseline,validation_loss,2.772201,0.008122,2.760616,2.784256
-baseline,validation_token_accuracy,0.181607,0.003743,0.176508,0.186402
-mass_constraint,validation_loss,2.694679,0.010330,2.680071,2.710840
-mass_constraint,validation_token_accuracy,0.183767,0.002244,0.180465,0.186956
-residue_features_mass_constraint,validation_loss,2.696263,0.008764,2.685746,2.709666
-residue_features_mass_constraint,validation_token_accuracy,0.184921,0.003205,0.179120,0.190834
-residue_and_prefix_features_mass_constraint,validation_loss,2.680319,0.010426,2.664757,2.696565
-residue_and_prefix_features_mass_constraint,validation_token_accuracy,0.188494,0.003831,0.182523,0.195108
