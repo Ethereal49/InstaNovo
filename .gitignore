@@ -191,3 +191,10 @@ lightning_logs/
 
 # Test resources
 tests/instanovo_test_resources*
+
+# Node.js modules
+node_modules/
+
+.DS_Store
+
+slides/
