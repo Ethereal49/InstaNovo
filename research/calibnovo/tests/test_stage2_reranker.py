@@ -60,12 +60,16 @@ def test_build_candidate_features_adds_pointwise_and_setwise_features() -> None:
     assert "mass_error_abs_ppm" in features.columns
     assert "candidate_score_delta_to_best" in features.columns
     assert "candidate_sequence_fraction" in features.columns
+    assert "edit_distance_to_top1" in features.columns
+    assert "mass_error_delta_to_best" in features.columns
 
 
 def test_evaluate_ranking_reports_mrr_and_top1_accuracy() -> None:
     metrics = evaluate_ranking(_stage2_fixture())
 
     assert metrics["num_spectra"] == 10
+    assert metrics["num_top1_success"] == 0
+    assert metrics["num_recoverable_non_top1"] == 10
     assert metrics["top1_accuracy"] == 0.0
     assert metrics["mrr"] == 0.5
 
@@ -78,6 +82,7 @@ def test_stage2_script_writes_reranker_artifacts(tmp_path: Path) -> None:
     metrics = run_stage2_reranker(candidate_table, output_dir)
 
     assert metrics["candidate_set_logistic"]["top1_accuracy"] >= metrics["raw_top1"]["top1_accuracy"]
+    assert "label_policy_audit" in metrics
     assert (output_dir / "features.parquet").exists()
     assert (output_dir / "reranked_candidates.parquet").exists()
     assert (output_dir / "reranking_metrics.json").exists()

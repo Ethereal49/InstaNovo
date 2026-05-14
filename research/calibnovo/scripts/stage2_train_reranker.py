@@ -83,12 +83,32 @@ def _build_metrics(test_table: pl.DataFrame) -> dict[str, Any]:
         "mass_error_reranking": mass_error,
         "pointwise_logistic": pointwise,
         "candidate_set_logistic": candidate_set,
+        "label_policy_audit": _build_label_policy_audit(test_table),
+    }
+
+
+def _build_label_policy_audit(test_table: pl.DataFrame) -> dict[str, Any]:
+    strict = evaluate_ranking(test_table, "candidate_rank")
+    il_merged_table = test_table.with_columns(
+        (pl.col("candidate_sequence").str.replace_all("I", "L") == pl.col("reference_sequence").str.replace_all("I", "L"))
+        .cast(pl.Int8)
+        .alias("y_correct")
+    )
+    il_merged = evaluate_ranking(il_merged_table, "candidate_rank")
+    return {
+        "strict_raw_top1": strict["top1_accuracy"],
+        "strict_oracle_recall": strict["oracle_recall"],
+        "strict_recoverable_non_top1": strict["num_recoverable_non_top1"],
+        "i_l_merged_raw_top1": il_merged["top1_accuracy"],
+        "i_l_merged_oracle_recall": il_merged["oracle_recall"],
+        "i_l_merged_recoverable_non_top1": il_merged["num_recoverable_non_top1"],
     }
 
 
 def _write_report(path: Path, candidate_table_path: Path, metrics: dict[str, Any]) -> None:
     candidate_gain = metrics["candidate_set_logistic"]["top1_accuracy"] - metrics["raw_top1"]["top1_accuracy"]
     pointwise_gain = metrics["pointwise_logistic"]["top1_accuracy"] - metrics["raw_top1"]["top1_accuracy"]
+    label_policy = metrics["label_policy_audit"]
     path.write_text(
         "\n".join(
             [
@@ -103,6 +123,8 @@ def _write_report(path: Path, candidate_table_path: Path, metrics: dict[str, Any
                 f"- raw_top1_accuracy: {metrics['raw_top1']['top1_accuracy']:.6f}",
                 f"- pointwise_logistic_top1_accuracy: {metrics['pointwise_logistic']['top1_accuracy']:.6f}",
                 f"- candidate_set_logistic_top1_accuracy: {metrics['candidate_set_logistic']['top1_accuracy']:.6f}",
+                f"- strict_recoverable_non_top1: {metrics['raw_top1']['num_recoverable_non_top1']}",
+                f"- i_l_merged_recoverable_non_top1: {label_policy['i_l_merged_recoverable_non_top1']}",
                 f"- pointwise_gain_over_raw: {pointwise_gain:.6f}",
                 f"- candidate_set_gain_over_raw: {candidate_gain:.6f}",
                 "",
@@ -111,6 +133,7 @@ def _write_report(path: Path, candidate_table_path: Path, metrics: dict[str, Any
                 "- candidate_set_beats_pointwise: "
                 f"{metrics['candidate_set_logistic']['top1_accuracy'] > metrics['pointwise_logistic']['top1_accuracy']}",
                 f"- candidate_set_beats_raw: {metrics['candidate_set_logistic']['top1_accuracy'] > metrics['raw_top1']['top1_accuracy']}",
+                "- note: strict-label oracle gap collapses under I/L-merged labeling on this split, so this run does not justify Stage 3.",
                 "",
             ]
         )
@@ -127,6 +150,7 @@ def _write_issues(path: Path) -> None:
                 "",
                 "- LightGBM / XGBoost baseline is not implemented in this cheap first pass.",
                 "- Current split is deterministic by spectrum order; larger runs should use explicit train/validation/test split files.",
+                "- Strict-label recoverable candidates should be audited under I/L-merged labels before claiming reranking headroom.",
                 "",
             ]
         )

@@ -22,6 +22,9 @@ def evaluate_ranking(table: pl.DataFrame, rank_column: str = "candidate_rank") -
     )
     return {
         "num_spectra": per_spectrum.height,
+        "num_top1_success": int(per_spectrum["top1_success"].sum()),
+        "num_oracle_success": int(per_spectrum["has_correct"].sum()),
+        "num_recoverable_non_top1": int((per_spectrum["has_correct"] & ~per_spectrum["top1_success"]).sum()),
         "top1_accuracy": per_spectrum["top1_success"].mean(),
         "mrr": per_spectrum["reciprocal_rank"].mean(),
         "ndcg": per_spectrum["ndcg"].mean(),

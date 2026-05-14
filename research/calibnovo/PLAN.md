@@ -53,7 +53,8 @@ MVP 不包含：
 - Stage 0 已生成真实 candidate table：20 spectra / 100 candidates；`candidate_rank` 无重复；`reference_sequence` 和 `candidate_sequence` 无 null。
 - Stage 1 已生成 smoke oracle gap：`raw_top1_accuracy=0.40`，`top5_oracle_recall=0.50`，`oracle_gap=0.10`。
 - 已扩大到 100-spectrum Top-5 run：`raw_top1_accuracy=0.57`，`top5_oracle_recall=0.67`，`oracle_gap=0.10`。
-- Stage 2 cheap reranker 已完成首版 baseline；补齐全 beam `precursor_mass_error_ppm` 后，candidate-set logistic 仍没有超过 raw top-1，不能进入正式 calibration 结论。
+- Stage 2 cheap reranker 已完成首版 baseline；补齐全 beam `precursor_mass_error_ppm` 并加入 sequence-level features 后，candidate-set logistic 仍没有超过 raw top-1。
+- Stage 2 label-policy audit 显示：test split strict-label recoverable non-top1 只有 1 个；I/L-merged labeling 后 recoverable non-top1 为 0。因此当前 Stage 2 是 no-go，不能进入正式 calibration 结论。
 - MPS 可用，但 PyTorch MPS 缺 `aten::_nested_tensor_from_mask_left_aligned`，当前真实推理需要 `PYTORCH_ENABLE_MPS_FALLBACK=1`。
 - Raw dataset、prediction CSV、parquet candidate artifacts 属于本地实验产物，不进入 git commit；代码、配置、报告、manifest 可提交。
 
@@ -61,8 +62,8 @@ MVP 不包含：
 
 继续执行时按以下顺序推进，不跨阶段掩盖失败：
 
-1. 先写 Stage 2 no-go 分析：当前 cheap features 没有关闭 oracle gap，不能把 calibration 当作已成立结果。
-2. 下一轮如果继续推进，需要扩大样本量并加入更强的 setwise / sequence-level features，而不是直接进入 Stage 3。
+1. 下一轮如果继续推进，先扩大样本量，至少跑到 1000 spectra 级别，并同时报告 strict 与 I/L-merged label policy。
+2. 只有当 I/L-merged 后仍存在足够 recoverable non-top1 candidates 时，才继续优化 Stage 2 reranker。
 3. 如果 Stage 2 后续仍无增益，停止 MVP 主线；如果有增益，再进入 Stage 3 calibration。
 4. Stage 3 只在 Stage 2 有可用 reranked score 后启动。
 5. Stage 4 / Stage 5 不阻塞 MVP，只有 Stage 2 / Stage 3 证明主线成立后推进。
