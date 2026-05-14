@@ -11,9 +11,9 @@
 
 ## Summary
 
-- num_spectra: 20
-- num_candidates: 100
-- missing_fields: precursor_mass_error_ppm (80 nulls)
+- num_spectra: 100
+- num_candidates: 500
+- missing_fields: precursor_mass_error_ppm (400 nulls)
 - duplicate spectrum/rank pairs: 0
 - null reference_sequence: 0
 - null candidate_sequence: 0

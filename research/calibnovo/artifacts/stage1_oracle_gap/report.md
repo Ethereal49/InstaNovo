@@ -6,11 +6,11 @@
 
 ## Metrics
 
-- num_spectra: 20
-- raw_top1_accuracy: 0.400000
-- top3_oracle_recall: 0.500000
-- top5_oracle_recall: 0.500000
-- top10_oracle_recall: 0.500000
+- num_spectra: 100
+- raw_top1_accuracy: 0.570000
+- top3_oracle_recall: 0.650000
+- top5_oracle_recall: 0.670000
+- top10_oracle_recall: 0.670000
 - oracle_gap: 0.100000
 
 ## go/no-go

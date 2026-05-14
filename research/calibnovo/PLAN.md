@@ -52,7 +52,8 @@ MVP 不包含：
 - 已用 `instanovo-v1.1.0` 在 `ms_proteometools` validation 1000-row 子集上完成 20-spectrum Top-5 smoke。
 - Stage 0 已生成真实 candidate table：20 spectra / 100 candidates；`candidate_rank` 无重复；`reference_sequence` 和 `candidate_sequence` 无 null。
 - Stage 1 已生成 smoke oracle gap：`raw_top1_accuracy=0.40`，`top5_oracle_recall=0.50`，`oracle_gap=0.10`。
-- 当前判断只能是 provisional go：样本量过小，不能直接作为 Stage 2 训练依据。
+- 已扩大到 100-spectrum Top-5 run：`raw_top1_accuracy=0.57`，`top5_oracle_recall=0.67`，`oracle_gap=0.10`。
+- Stage 2 cheap reranker 已完成首版 baseline，但当前 candidate-set logistic 没有超过 raw top-1，不能进入正式 calibration 结论。
 - MPS 可用，但 PyTorch MPS 缺 `aten::_nested_tensor_from_mask_left_aligned`，当前真实推理需要 `PYTORCH_ENABLE_MPS_FALLBACK=1`。
 - Raw dataset、prediction CSV、parquet candidate artifacts 属于本地实验产物，不进入 git commit；代码、配置、报告、manifest 可提交。
 
@@ -60,9 +61,9 @@ MVP 不包含：
 
 继续执行时按以下顺序推进，不跨阶段掩盖失败：
 
-1. 扩大 Stage 1 validation 规模，至少完成一个比 smoke 更可信的 Top-K oracle gap run。
-2. 如果 oracle gap 仍为正，再进入 Stage 2 cheap reranker；否则先 no-go 分析，不训练 reranker。
-3. Stage 2 先实现可解释 baseline：raw score、mass-error-aware pointwise baseline、candidate-set feature baseline。
+1. 为所有 beam candidates 补齐可追溯的 `precursor_mass_error_ppm`，不能只依赖 InstaNovo 输出的 top-1 `delta_mass_ppm`。
+2. 在补齐 mass error 后重跑 Stage 2，判断 candidate-set-aware features 是否能超过 raw top-1 和 pointwise baseline。
+3. 如果 Stage 2 仍无增益，先写 no-go 分析；如果有增益，再进入 Stage 3 calibration。
 4. Stage 3 只在 Stage 2 有可用 reranked score 后启动。
 5. Stage 4 / Stage 5 不阻塞 MVP，只有 Stage 2 / Stage 3 证明主线成立后推进。
 
