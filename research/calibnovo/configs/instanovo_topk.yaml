@@ -1,0 +1,11 @@
+# CalibNovo Stage 0 InstaNovo Top-K configuration.
+#
+# Fill these paths before running on real data:
+# uv run python research/calibnovo/scripts/stage0_candidate_table.py \
+#   --input-path <instanovo_prediction_output.csv> \
+#   --output-dir research/calibnovo/artifacts/stage0_candidate_table
+
+base_model: instanovo
+prediction_output_path: null
+output_dir: research/calibnovo/artifacts/stage0_candidate_table
+reference_column: targets

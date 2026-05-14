@@ -1,0 +1,17 @@
+field,status,num_nulls,notes
+spectrum_id,present,0,""
+run_id,present,0,""
+base_model,present,0,""
+candidate_rank,present,0,""
+candidate_sequence,present,0,""
+candidate_score,present,0,""
+token_logprob_mean,present,0,""
+token_logprob_min,present,0,""
+token_logprob_std,present,0,""
+precursor_mz,present,0,""
+charge,present,0,""
+precursor_mass_error_ppm,missing,80,field contains explicit nulls from missing source data
+peptide_length,present,0,""
+observed_rt,present,0,""
+reference_sequence,present,0,""
+y_correct,present,0,""

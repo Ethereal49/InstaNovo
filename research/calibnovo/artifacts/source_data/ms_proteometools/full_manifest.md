@@ -1,0 +1,24 @@
+# ms_proteometools full download manifest
+
+- repo_id: `InstaDeepAI/ms_proteometools`
+- source: Hugging Face dataset snapshot parquet files
+- local_path: `research/calibnovo/artifacts/source_data/ms_proteometools/full`
+- created_at: 2026-05-14 15:58:14 CST
+- download_size_bytes: 3944832530
+- dataset_size_bytes: 4205810573
+- parquet_file_count: 9
+- total_local_parquet_bytes: 5962061374
+- splits:
+  - train: 2132847 examples
+  - validation: 257187 examples
+  - test: 265369 examples
+- files:
+  - `research/calibnovo/artifacts/source_data/ms_proteometools/full/data/test-00000-of-00001-5f85882133d4ee76.parquet`: 265369 rows, 600916544 bytes
+  - `research/calibnovo/artifacts/source_data/ms_proteometools/full/data/train-00000-of-00007-a5c86c566742966b.parquet`: 304693 rows, 679746004 bytes
+  - `research/calibnovo/artifacts/source_data/ms_proteometools/full/data/train-00001-of-00007-838853c19901fd39.parquet`: 304693 rows, 674396906 bytes
+  - `research/calibnovo/artifacts/source_data/ms_proteometools/full/data/train-00002-of-00007-ddaa00a79e3bae07.parquet`: 304693 rows, 663085934 bytes
+  - `research/calibnovo/artifacts/source_data/ms_proteometools/full/data/train-00003-of-00007-ffc80f4fb981d52f.parquet`: 304692 rows, 685055468 bytes
+  - `research/calibnovo/artifacts/source_data/ms_proteometools/full/data/train-00004-of-00007-8338805f28484bc6.parquet`: 304692 rows, 694666555 bytes
+  - `research/calibnovo/artifacts/source_data/ms_proteometools/full/data/train-00005-of-00007-5707b02ee8059037.parquet`: 304692 rows, 698702775 bytes
+  - `research/calibnovo/artifacts/source_data/ms_proteometools/full/data/train-00006-of-00007-0439b5fa017d1454.parquet`: 304692 rows, 675474776 bytes
+  - `research/calibnovo/artifacts/source_data/ms_proteometools/full/data/validation-00000-of-00001-e2c92248063d5aac.parquet`: 257187 rows, 590016412 bytes

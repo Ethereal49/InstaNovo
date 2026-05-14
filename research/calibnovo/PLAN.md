@@ -1,0 +1,703 @@
+# CalibNovo Execution Plan
+
+## 执行前必须阅读
+
+开始任何实现或实验前，必须先读：
+
+- `研究方案_final_v2.md`
+- `research/calibnovo/AGENTS.md`
+- `research/calibnovo/README.md`
+- `research/calibnovo/docs/experiment_plan.md`
+
+进入对应实验阶段后，还必须检查并维护：
+
+- 问题记录：`research/calibnovo/artifacts/**/issues.md`
+- 实验日志：`research/calibnovo/artifacts/**/run.log`
+- 阶段报告：`research/calibnovo/artifacts/**/report.md`
+
+如果上述问题记录、日志或报告还不存在，不视为失败；但一旦进入对应阶段，就必须补齐。任何被跳过的实验、失败命令、异常数据、未满足指标都必须写入对应阶段的 `issues.md` 或 `report.md`，不能只在聊天记录里说明。
+
+## 目标
+
+总目标：验证 CalibNovo 是否能作为模型无关的 Top-K candidate-set reranking + calibration 层成立。
+
+第一目标不是训练 reranker，而是验证：
+
+```text
+Top-K oracle recall 是否显著高于 raw top-1
+```
+
+只有当正确答案经常已经出现在 Top-K candidates 中，candidate-set-aware reranking 才有研究价值。
+
+MVP 目标限定为：
+
+1. 建立统一的 candidate-level table。
+2. 构建 `y_correct` 标签。
+3. 完成 Top-K oracle gap 分析。
+4. 训练 cheap candidate-set reranker。
+5. 完成 reranked score 的 calibration / q-value。
+
+MVP 不包含：
+
+- phosphopeptide case study
+- adaptive routing
+- full RT / MS2 evidence fusion
+- 修改 `instanovo/` 主包逻辑
+
+这些内容只有在 MVP 阶段证明主线成立后再推进。
+
+## 当前状态（2026-05-14）
+
+- 已确认并下载官方 `InstaDeepAI/ms_proteometools` 数据集，本地 full parquet snapshot 已校验 split 行数。
+- 已用 `instanovo-v1.1.0` 在 `ms_proteometools` validation 1000-row 子集上完成 20-spectrum Top-5 smoke。
+- Stage 0 已生成真实 candidate table：20 spectra / 100 candidates；`candidate_rank` 无重复；`reference_sequence` 和 `candidate_sequence` 无 null。
+- Stage 1 已生成 smoke oracle gap：`raw_top1_accuracy=0.40`，`top5_oracle_recall=0.50`，`oracle_gap=0.10`。
+- 当前判断只能是 provisional go：样本量过小，不能直接作为 Stage 2 训练依据。
+- MPS 可用，但 PyTorch MPS 缺 `aten::_nested_tensor_from_mask_left_aligned`，当前真实推理需要 `PYTORCH_ENABLE_MPS_FALLBACK=1`。
+- Raw dataset、prediction CSV、parquet candidate artifacts 属于本地实验产物，不进入 git commit；代码、配置、报告、manifest 可提交。
+
+## 下一步成功标准
+
+继续执行时按以下顺序推进，不跨阶段掩盖失败：
+
+1. 扩大 Stage 1 validation 规模，至少完成一个比 smoke 更可信的 Top-K oracle gap run。
+2. 如果 oracle gap 仍为正，再进入 Stage 2 cheap reranker；否则先 no-go 分析，不训练 reranker。
+3. Stage 2 先实现可解释 baseline：raw score、mass-error-aware pointwise baseline、candidate-set feature baseline。
+4. Stage 3 只在 Stage 2 有可用 reranked score 后启动。
+5. Stage 4 / Stage 5 不阻塞 MVP，只有 Stage 2 / Stage 3 证明主线成立后推进。
+
+## 实施阶段
+
+### Stage 0: 统一 candidate table
+
+目标：
+
+- 将一个 base de novo model 的 Top-K 输出统一成 candidate-level table。
+- 第一版优先使用 InstaNovo 可跑通输出。
+
+输入：
+
+- InstaNovo Top-K prediction output
+- reference peptide / PSM annotation
+- spectrum metadata
+
+输出：
+
+- `research/calibnovo/artifacts/stage0_candidate_table/candidate_table.parquet`
+- `research/calibnovo/artifacts/stage0_candidate_table/data_manifest.csv`
+- `research/calibnovo/artifacts/stage0_candidate_table/report.md`
+- `research/calibnovo/artifacts/stage0_candidate_table/issues.md`
+- `research/calibnovo/artifacts/stage0_candidate_table/run.log`
+
+关键文件：
+
+- `research/calibnovo/data/normalize_model_outputs.py`
+- `research/calibnovo/data/build_candidate_table.py`
+- `research/calibnovo/data/build_labels.py`
+- `research/calibnovo/data/build_splits.py`
+- `research/calibnovo/configs/instanovo_topk.yaml`
+
+最低字段：
+
+```text
+spectrum_id
+run_id
+base_model
+candidate_rank
+candidate_sequence
+candidate_score
+token_logprob_mean
+token_logprob_min
+token_logprob_std
+precursor_mz
+charge
+precursor_mass_error_ppm
+peptide_length
+observed_rt
+reference_sequence
+y_correct
+```
+
+成功标准：
+
+- 每个 `spectrum_id` 可以对应多个 candidate。
+- `candidate_rank` 在同一 `spectrum_id` 内唯一。
+- `y_correct` 可追溯到明确的 reference source。
+- 缺失字段必须显式记录，不能静默填充成看似真实的值。
+
+### Stage 1: Top-K oracle gap
+
+目标：
+
+- 回答 Top-K 中是否经常存在正确答案。
+- 比较 `raw top-1` 和 `Top-K oracle recall`。
+
+输入：
+
+- Stage 0 的 `candidate_table.parquet`
+
+输出：
+
+- `research/calibnovo/artifacts/stage1_oracle_gap/oracle_metrics.json`
+- `research/calibnovo/artifacts/stage1_oracle_gap/correct_rank_distribution.csv`
+- `research/calibnovo/artifacts/stage1_oracle_gap/report.md`
+- `research/calibnovo/artifacts/stage1_oracle_gap/issues.md`
+- `research/calibnovo/artifacts/stage1_oracle_gap/run.log`
+
+关键文件：
+
+- `research/calibnovo/eval/oracle_gap.py`
+- `research/calibnovo/scripts/stage1_oracle_gap.py`
+
+核心指标：
+
+```text
+raw top-1 accuracy
+Top-3 oracle recall
+Top-5 oracle recall
+Top-10 oracle recall
+oracle gap
+correct candidate rank distribution
+```
+
+成功标准：
+
+- `Top-K oracle recall` 明显高于 `raw top-1`。
+- 有足够比例的正确候选落在 rank > 1。
+- `report.md` 明确写出 go / no-go 判断。
+
+### Stage 2: cheap candidate-set reranker
+
+目标：
+
+- 构建 pointwise + setwise + consensus features。
+- 比较 raw ranking、pointwise baseline 和 candidate-set-aware reranker。
+
+输入：
+
+- Stage 0 的 `candidate_table.parquet`
+- Stage 1 的 oracle gap report
+
+输出：
+
+- `research/calibnovo/artifacts/stage2_reranker/features.parquet`
+- `research/calibnovo/artifacts/stage2_reranker/reranked_candidates.parquet`
+- `research/calibnovo/artifacts/stage2_reranker/reranking_metrics.json`
+- `research/calibnovo/artifacts/stage2_reranker/report.md`
+- `research/calibnovo/artifacts/stage2_reranker/issues.md`
+- `research/calibnovo/artifacts/stage2_reranker/run.log`
+
+关键文件：
+
+- `research/calibnovo/features/pointwise_features.py`
+- `research/calibnovo/features/setwise_features.py`
+- `research/calibnovo/features/consensus_features.py`
+- `research/calibnovo/models/pointwise_baselines.py`
+- `research/calibnovo/models/listwise_reranker.py`
+- `research/calibnovo/eval/reranking_metrics.py`
+- `research/calibnovo/scripts/stage2_train_reranker.py`
+
+最低 baseline：
+
+```text
+raw top-1
+raw score reranking
+mass error reranking
+pointwise logistic regression
+pointwise LightGBM / XGBoost
+candidate-set-aware reranker
+```
+
+核心指标：
+
+```text
+reranked top-1 accuracy
+MRR
+NDCG
+correct candidate rank improvement
+oracle gap closure
+reranking gain over raw top-1
+```
+
+成功标准：
+
+- candidate-set-aware reranker 优于 raw score reranking。
+- candidate-set-aware reranker 优于 pointwise baseline。
+- feature ablation 能说明 setwise / consensus features 是否有贡献。
+
+### Stage 3: calibration / q-value
+
+目标：
+
+- 将 reranker score 转换为 calibrated `P_correct`。
+- 计算 `PEP` 和 q-value。
+- 验证 calibration 是否支持 fixed-FDR recall。
+
+输入：
+
+- Stage 2 的 `reranked_candidates.parquet`
+
+输出：
+
+- `research/calibnovo/artifacts/stage3_calibration/calibrated_candidates.parquet`
+- `research/calibnovo/artifacts/stage3_calibration/calibration_metrics.json`
+- `research/calibnovo/artifacts/stage3_calibration/fdr_metrics.json`
+- `research/calibnovo/artifacts/stage3_calibration/report.md`
+- `research/calibnovo/artifacts/stage3_calibration/issues.md`
+- `research/calibnovo/artifacts/stage3_calibration/run.log`
+
+关键文件：
+
+- `research/calibnovo/models/calibrator.py`
+- `research/calibnovo/eval/calibration_metrics.py`
+- `research/calibnovo/eval/fdr.py`
+- `research/calibnovo/scripts/stage3_calibrate.py`
+
+核心指标：
+
+```text
+ECE
+Brier score
+NLL
+Recall @ 1% FDR
+Recall @ 5% FDR
+empirical FDR at reported q-value threshold
+```
+
+成功标准：
+
+- CalibNovo 在 calibration 或 fixed-FDR recall 上优于 raw confidence。
+- q-value 与 empirical FDR 不出现明显系统性偏离。
+- `report.md` 明确说明 accuracy gain 和 calibration quality 是否同时成立。
+
+### Stage 4: 第二模型验证
+
+目标：
+
+- 验证 CalibNovo pipeline 不只是 InstaNovo-specific postprocessor。
+- 至少接入一个第二 de novo 模型的小规模 Top-K 输出。
+
+输入：
+
+- 第二模型 Top-K prediction output
+- reference peptide / PSM annotation
+- spectrum metadata
+
+输出：
+
+- `research/calibnovo/artifacts/stage4_second_model/candidate_table.parquet`
+- `research/calibnovo/artifacts/stage4_second_model/reranking_metrics.json`
+- `research/calibnovo/artifacts/stage4_second_model/calibration_metrics.json`
+- `research/calibnovo/artifacts/stage4_second_model/report.md`
+- `research/calibnovo/artifacts/stage4_second_model/issues.md`
+- `research/calibnovo/artifacts/stage4_second_model/run.log`
+
+关键文件：
+
+- `research/calibnovo/configs/casanovo_topk.yaml`
+- `research/calibnovo/data/normalize_model_outputs.py`
+- `research/calibnovo/scripts/stage4_second_model.py`
+
+最低公共字段：
+
+```text
+rank
+score
+sequence
+mass error
+charge
+length
+```
+
+成功标准：
+
+- 同一套 candidate table schema 可以处理第二模型输出。
+- 在第二模型上仍能观察到 reranking 或 calibration gain。
+- 如果第二模型字段不足，必须在 `issues.md` 中记录缺失字段和 fallback。
+
+### Stage 5: RT / MS2 expensive evidence
+
+目标：
+
+- 验证昂贵证据本身是否对 reranking 有收益。
+- 先做 always-all-evidence，不直接做 adaptive routing。
+
+输入：
+
+- Stage 2 / Stage 3 candidates
+- RT predictor output
+- MS2 predictor or fragment evidence output
+
+输出：
+
+- `research/calibnovo/artifacts/stage5_evidence/evidence_features.parquet`
+- `research/calibnovo/artifacts/stage5_evidence/full_evidence_metrics.json`
+- `research/calibnovo/artifacts/stage5_evidence/report.md`
+- `research/calibnovo/artifacts/stage5_evidence/issues.md`
+- `research/calibnovo/artifacts/stage5_evidence/run.log`
+
+关键文件：
+
+- `research/calibnovo/features/rt_features.py`
+- `research/calibnovo/features/ms2_features.py`
+- `research/calibnovo/models/listwise_reranker.py`
+- `research/calibnovo/eval/cost_metrics.py`
+- `research/calibnovo/scripts/stage5_evidence_fusion.py`
+
+核心指标：
+
+```text
+cheap only recall
+full evidence recall
+Recall @ 1% FDR
+Recall @ 5% FDR
+average wall-clock time per spectrum
+```
+
+成功标准：
+
+- full evidence 明显优于 cheap only。
+- 证据调用成本被量化，而不是只报告 accuracy。
+
+### Stage 6: adaptive routing
+
+目标：
+
+- 只对 ambiguous spectra 调用 expensive evidence。
+- 在接近 full evidence 效果的同时降低 evidence call ratio。
+
+输入：
+
+- Stage 3 calibrated candidates
+- Stage 5 evidence features and metrics
+
+输出：
+
+- `research/calibnovo/artifacts/stage6_routing/routed_candidates.parquet`
+- `research/calibnovo/artifacts/stage6_routing/routing_metrics.json`
+- `research/calibnovo/artifacts/stage6_routing/report.md`
+- `research/calibnovo/artifacts/stage6_routing/issues.md`
+- `research/calibnovo/artifacts/stage6_routing/run.log`
+
+关键文件：
+
+- `research/calibnovo/models/router.py`
+- `research/calibnovo/eval/cost_metrics.py`
+- `research/calibnovo/scripts/stage6_adaptive_routing.py`
+
+核心路径：
+
+```text
+Easy accept  -> accept cheap reranker result
+Easy reject  -> reject / low-confidence
+Ambiguous    -> call RT / MS2 evidence
+```
+
+核心指标：
+
+```text
+evidence call ratio
+Recall @ 1% FDR
+Recall @ 5% FDR
+cost-normalized recall
+recall gain per expensive call
+average wall-clock time per spectrum
+```
+
+成功标准：
+
+- adaptive routing 接近 always-all-evidence 的 fixed-FDR recall。
+- evidence call ratio 明显低于 always-all-evidence。
+- router 决策规则可复现、可解释。
+
+### Stage 7: phosphopeptide case study
+
+目标：
+
+- 在 phosphopeptide / multi-STY / site-isomer subset 上验证候选集分歧和证据调用的价值。
+- 作为 case study，不作为 CalibNovo 框架成立的唯一前提。
+
+输入：
+
+- phosphopeptide subset
+- site-level reference if available
+- neutral loss / site-determining ion evidence if available
+
+输出：
+
+- `research/calibnovo/artifacts/stage7_phosphopeptide/phospho_metrics.json`
+- `research/calibnovo/artifacts/stage7_phosphopeptide/site_case_study.csv`
+- `research/calibnovo/artifacts/stage7_phosphopeptide/report.md`
+- `research/calibnovo/artifacts/stage7_phosphopeptide/issues.md`
+- `research/calibnovo/artifacts/stage7_phosphopeptide/run.log`
+
+关键文件：
+
+- `research/calibnovo/features/phosphosite_features.py`
+- `research/calibnovo/eval/phosphosite_metrics.py`
+- `research/calibnovo/scripts/stage7_phosphopeptide_case_study.py`
+
+核心指标：
+
+```text
+modified-peptide accuracy
+site-isomer reranking gain
+site-level confidence ECE
+site-level q-value proxy
+empirical site localization error
+```
+
+成功标准：
+
+- 只使用 `site-level confidence`、`site-level q-value proxy`、`empirical site localization error` 等谨慎表述。
+- 没有严格 site-level target-decoy 设计时，不 claim strict FLR control。
+
+## 停止条件
+
+### Stage 1 stop
+
+如果出现以下情况，停止 reranker 扩展：
+
+```text
+Top-K oracle recall 与 raw top-1 接近
+正确候选很少出现在 rank > 1
+错误主要来自 correct candidate 不在 Top-K
+```
+
+后续方向改为：
+
+- 扩大 beam / Top-K 覆盖分析
+- decoder 输出质量分析
+- 数据标签质量回查
+
+### Stage 2 stop
+
+如果出现以下情况，停止复杂 reranker 扩展：
+
+```text
+candidate-set-aware features 不优于 raw score reranking
+candidate-set-aware features 不优于 pointwise baseline
+setwise / consensus features ablation 没有贡献
+```
+
+后续方向改为：
+
+- 保留最简单 baseline
+- 回查特征定义是否泄漏或无效
+- 回查 Stage 1 oracle gap 是否集中在不可区分样本
+
+### Stage 3 stop
+
+如果出现以下情况，停止 q-value claim：
+
+```text
+accuracy 提升但 calibration 明显变差
+q-value 与 empirical FDR 系统性偏离
+Recall @ fixed FDR 不优于 raw confidence / pointwise calibration
+```
+
+后续方向改为：
+
+- 回查 calibration split
+- 回查 probability calibration method
+- 只报告 reranking gain，不报告可靠 q-value
+
+### Stage 5 stop
+
+如果出现以下情况，不做 adaptive routing：
+
+```text
+always-all-evidence 相对 cheap only 无明显收益
+RT / MS2 evidence 不稳定或缺失严重
+证据调用成本无法量化
+```
+
+后续方向改为：
+
+- 只保留 cheap reranker + calibration 主线
+- 将 evidence fusion 写成负结果或后续工作
+
+### Stage 7 stop
+
+如果出现以下情况，不 claim phosphosite-level strong conclusion：
+
+```text
+没有可靠 site-level reference
+site-isomer subset 太小
+没有严格 target-decoy site-level 设计
+```
+
+后续表述限制为：
+
+- case study
+- site-level confidence
+- q-value proxy
+- empirical localization error
+
+## 测试方法
+
+### Schema tests
+
+验证 candidate table：
+
+- 必需字段存在。
+- 字段类型稳定。
+- 同一 `spectrum_id` 内 `candidate_rank` 唯一。
+- 每个 `spectrum_id` 至少有一个 candidate。
+- 缺失字段会 fail loud 或记录到 `issues.md`。
+
+### Label tests
+
+验证 label builder：
+
+- `candidate_sequence == reference_sequence` 时 `y_correct = 1`。
+- I/L 合并规则可配置且有测试覆盖。
+- 修饰是否纳入匹配必须由配置决定。
+- reference 缺失时不能静默标成 incorrect。
+
+### Metric tests
+
+验证评估指标：
+
+- `raw top-1 accuracy`
+- `Top-K oracle recall`
+- `MRR`
+- `NDCG`
+- `oracle gap closure`
+- q-value 单调性
+- empirical FDR tracking
+
+### Feature tests
+
+验证 feature extraction：
+
+- pointwise features 只依赖当前 candidate。
+- relative / setwise / consensus features 只在同一 `spectrum_id` 内计算。
+- 不允许跨 `spectrum_id` 泄漏。
+- rank、score delta、entropy、pairwise distance 在手写 fixture 上可解释。
+
+### Routing tests
+
+验证 router：
+
+- high confidence + large margin 进入 easy accept。
+- low confidence 进入 easy reject。
+- small margin / high disagreement 进入 ambiguous。
+- evidence call ratio 计算正确。
+
+### 推荐命令
+
+```bash
+uv run pytest research/calibnovo -q
+uv run ruff check research/calibnovo
+```
+
+如果阶段代码尚未存在，不能把测试缺失说成测试通过；必须在 `report.md` 中写明当前只完成文档或结构，尚未实现测试。
+
+## 验证更改/进展有效性方法
+
+每个阶段必须产出：
+
+- `report.md`
+- `issues.md`
+- `run.log`
+- 该阶段核心 metrics 文件
+
+每次实验必须记录：
+
+```text
+config
+input path
+output path
+git commit
+command
+start time
+end time
+key metrics
+failed or skipped steps
+```
+
+进展有效性不看“是否写了代码”，只看是否回答了阶段问题。
+
+### Stage 0 validity
+
+必须能回答：
+
+```text
+candidate table 是否可复现构建？
+schema 是否稳定？
+labels 是否可追溯？
+```
+
+### Stage 1 validity
+
+必须能回答：
+
+```text
+Top-K 里是否有可救回候选？
+oracle gap 有多大？
+正确候选主要落在哪些 rank？
+是否值得继续做 reranker？
+```
+
+### Stage 2 validity
+
+必须能回答：
+
+```text
+reranker 是否超过 baseline？
+setwise / consensus features 是否有实际贡献？
+提升是否来自合法信息，而不是数据泄漏？
+```
+
+### Stage 3 validity
+
+必须能回答：
+
+```text
+calibration 是否支持 fixed-FDR recall？
+q-value 是否和 empirical FDR 一致？
+accuracy gain 是否以 calibration 变差为代价？
+```
+
+### Stage 4 validity
+
+必须能回答：
+
+```text
+同一 pipeline 是否能处理第二模型？
+第二模型上是否仍有 reranking / calibration gain？
+model-agnostic claim 是否有证据支撑？
+```
+
+### Stage 5 validity
+
+必须能回答：
+
+```text
+expensive evidence 是否值得调用？
+收益是否超过成本？
+哪些 ambiguous spectra 从 evidence 中受益？
+```
+
+### Stage 6 validity
+
+必须能回答：
+
+```text
+routing 是否以更低 call ratio 接近 full evidence？
+easy accept / reject / ambiguous 的规则是否稳定？
+cost-normalized recall 是否优于 always-all-evidence？
+```
+
+### Stage 7 validity
+
+必须能回答：
+
+```text
+phosphopeptide subset 是否展示了额外价值？
+site-level reference 是否足以支持当前表述？
+是否避免了 strict FLR control 的过度 claim？
+```
+
+任何阶段如果不能回答对应问题，不能进入下一阶段；必须先补实验、补日志、补报告，或触发停止条件。
