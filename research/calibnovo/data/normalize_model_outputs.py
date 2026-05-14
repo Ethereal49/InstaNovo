@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import ast
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import polars as pl
+import yaml
 
+from instanovo.utils.residues import ResidueSet
 from research.calibnovo.data.build_candidate_table import REQUIRED_CANDIDATE_FIELDS, validate_candidate_table
 from research.calibnovo.data.build_labels import LabelConfig, build_correctness_labels
 
 _BEAM_PATTERN = re.compile(r"^(?P<sequence_prefix>instanovo_predictions|diffusion_predictions|predictions)_beam_(?P<index>\d+)$")
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 _COLUMN_FAMILIES = {
     "instanovo_predictions": {
@@ -82,6 +86,7 @@ def normalize_instanovo_topk_output(
             )
 
     table = build_correctness_labels(pl.DataFrame(rows), label_config)
+    table = _add_computed_mass_errors(table)
     table = table.select(REQUIRED_CANDIDATE_FIELDS)
     validate_candidate_table(table)
     return table, _build_manifest(table)
@@ -137,6 +142,44 @@ def _beam_mass_error(row: dict[str, Any], beam_index: int | None) -> Any:
     if value is None and beam_index == 0:
         return row.get("delta_mass_ppm")
     return value
+
+
+def _add_computed_mass_errors(table: pl.DataFrame) -> pl.DataFrame:
+    mass_errors = [_compute_candidate_mass_error(row) for row in table.iter_rows(named=True)]
+    return table.with_columns(pl.Series("precursor_mass_error_ppm", mass_errors))
+
+
+def _compute_candidate_mass_error(row: dict[str, Any]) -> float | None:
+    precursor_mz = row.get("precursor_mz")
+    charge = row.get("charge")
+    sequence = row.get("candidate_sequence")
+    if precursor_mz is None or charge is None or sequence is None:
+        return _optional_float(row.get("precursor_mass_error_ppm"))
+    try:
+        residue_set = _default_residue_set()
+        candidate_mz = residue_set.get_sequence_mass(residue_set.tokenize(str(sequence)), int(charge))
+        precursor_mz_value = float(precursor_mz)
+        return float((candidate_mz - precursor_mz_value) / precursor_mz_value * 1_000_000.0)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return _optional_float(row.get("precursor_mass_error_ppm"))
+
+
+def _optional_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    return float(value)
+
+
+@lru_cache(maxsize=1)
+def _default_residue_set() -> ResidueSet:
+    residues_path = _REPO_ROOT / "instanovo" / "configs" / "residues" / "pride_extended.yaml"
+    inference_path = _REPO_ROOT / "instanovo" / "configs" / "inference" / "default.yaml"
+    residue_config = yaml.safe_load(residues_path.read_text())
+    inference_config = yaml.safe_load(inference_path.read_text())
+    return ResidueSet(
+        residue_masses=residue_config["residues"],
+        residue_remapping=inference_config.get("residue_remapping", {}),
+    )
 
 
 def _read_source_metadata(source_data_path: Path) -> pl.DataFrame:

@@ -8,11 +8,11 @@
     "top1_accuracy": 0.6333333333333333
   },
   "mass_error_reranking": {
-    "mrr": 0.6416666666666667,
-    "ndcg": 0.6476892186024464,
+    "mrr": 0.5916666666666667,
+    "ndcg": 0.6107821939595922,
     "num_spectra": 30,
     "oracle_recall": 0.6666666666666666,
-    "top1_accuracy": 0.6333333333333333
+    "top1_accuracy": 0.5333333333333333
   },
   "pointwise_logistic": {
     "mrr": 0.6416666666666667,

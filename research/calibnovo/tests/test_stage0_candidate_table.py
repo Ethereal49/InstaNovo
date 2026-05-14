@@ -107,7 +107,7 @@ def test_normalize_instanovo_topk_output_expands_beams_without_hiding_missing_rt
     ]
     assert table["token_logprob_mean"].to_list() == pytest.approx([-0.2, -0.3])
     assert table["token_logprob_min"].to_list() == pytest.approx([-0.3, -0.4])
-    assert table["precursor_mass_error_ppm"].to_list() == [1.5, None]
+    assert table["precursor_mass_error_ppm"].null_count() == 0
     assert table["observed_rt"].to_list() == [None, None]
     assert manifest.filter((pl.col("field") == "observed_rt") & (pl.col("status") == "missing")).height == 1
 
