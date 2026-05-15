@@ -1,62 +1,94 @@
 {
   "candidate_set_logistic": {
-    "mrr": 0.6416666666666667,
-    "ndcg": 0.6476892186024464,
-    "num_oracle_success": 20,
-    "num_recoverable_non_top1": 1,
-    "num_spectra": 30,
-    "num_top1_success": 19,
+    "mrr": 0.5689166666666666,
+    "ndcg": 0.5805955488537038,
+    "num_oracle_success": 123,
+    "num_recoverable_non_top1": 16,
+    "num_spectra": 200,
+    "num_top1_success": 107,
     "oracle_gap_closure": 0.0,
-    "oracle_recall": 0.6666666666666666,
-    "top1_accuracy": 0.6333333333333333
+    "oracle_recall": 0.615,
+    "top1_accuracy": 0.535
   },
   "label_policy_audit": {
-    "i_l_merged_oracle_recall": 0.6666666666666666,
-    "i_l_merged_raw_top1": 0.6666666666666666,
-    "i_l_merged_recoverable_non_top1": 0,
-    "strict_oracle_recall": 0.6666666666666666,
-    "strict_raw_top1": 0.6333333333333333,
-    "strict_recoverable_non_top1": 1
+    "i_l_merged_oracle_recall": 0.635,
+    "i_l_merged_raw_top1": 0.585,
+    "i_l_merged_recoverable_non_top1": 10,
+    "strict_oracle_recall": 0.615,
+    "strict_raw_top1": 0.535,
+    "strict_recoverable_non_top1": 16
   },
   "mass_error_reranking": {
-    "mrr": 0.5916666666666667,
-    "ndcg": 0.6107821939595922,
-    "num_oracle_success": 20,
-    "num_recoverable_non_top1": 4,
-    "num_spectra": 30,
-    "num_top1_success": 16,
-    "oracle_recall": 0.6666666666666666,
-    "top1_accuracy": 0.5333333333333333
+    "mrr": 0.52825,
+    "ndcg": 0.5502284173813259,
+    "num_oracle_success": 123,
+    "num_recoverable_non_top1": 30,
+    "num_spectra": 200,
+    "num_top1_success": 93,
+    "oracle_recall": 0.615,
+    "top1_accuracy": 0.465
   },
   "pointwise_logistic": {
-    "mrr": 0.6416666666666667,
-    "ndcg": 0.6476892186024464,
-    "num_oracle_success": 20,
-    "num_recoverable_non_top1": 1,
-    "num_spectra": 30,
-    "num_top1_success": 19,
+    "mrr": 0.5680833333333333,
+    "ndcg": 0.5799409000858465,
+    "num_oracle_success": 123,
+    "num_recoverable_non_top1": 16,
+    "num_spectra": 200,
+    "num_top1_success": 107,
     "oracle_gap_closure": 0.0,
-    "oracle_recall": 0.6666666666666666,
-    "top1_accuracy": 0.6333333333333333
+    "oracle_recall": 0.615,
+    "top1_accuracy": 0.535
   },
   "raw_score_reranking": {
-    "mrr": 0.625,
-    "ndcg": 0.6353868770548284,
-    "num_oracle_success": 20,
-    "num_recoverable_non_top1": 2,
-    "num_spectra": 30,
-    "num_top1_success": 18,
-    "oracle_recall": 0.6666666666666666,
-    "top1_accuracy": 0.6
+    "mrr": 0.5655833333333333,
+    "ndcg": 0.5780955488537038,
+    "num_oracle_success": 123,
+    "num_recoverable_non_top1": 17,
+    "num_spectra": 200,
+    "num_top1_success": 106,
+    "oracle_recall": 0.615,
+    "top1_accuracy": 0.53
   },
   "raw_top1": {
-    "mrr": 0.6416666666666667,
-    "ndcg": 0.6476892186024464,
-    "num_oracle_success": 20,
-    "num_recoverable_non_top1": 1,
-    "num_spectra": 30,
-    "num_top1_success": 19,
-    "oracle_recall": 0.6666666666666666,
-    "top1_accuracy": 0.6333333333333333
+    "mrr": 0.5680833333333333,
+    "ndcg": 0.5799409000858465,
+    "num_oracle_success": 123,
+    "num_recoverable_non_top1": 16,
+    "num_spectra": 200,
+    "num_top1_success": 107,
+    "oracle_recall": 0.615,
+    "top1_accuracy": 0.535
+  },
+  "selective_candidate_set_logistic": {
+    "mrr": 0.5680833333333334,
+    "ndcg": 0.5799409000858465,
+    "num_oracle_success": 123,
+    "num_recoverable_non_top1": 16,
+    "num_spectra": 200,
+    "num_top1_success": 107,
+    "oracle_gap_closure": 0.0,
+    "oracle_recall": 0.615,
+    "top1_accuracy": 0.535
+  },
+  "selective_threshold": {
+    "calibration_metrics": {
+      "mrr": 0.5705833333333333,
+      "ndcg": 0.5767062418979688,
+      "num_oracle_success": 119,
+      "num_recoverable_non_top1": 8,
+      "num_spectra": 200,
+      "num_top1_success": 111,
+      "oracle_recall": 0.595,
+      "top1_accuracy": 0.555
+    },
+    "num_thresholds_tested": 3,
+    "threshold": 1.17837295712566
+  },
+  "stage3_gate": {
+    "candidate_set_beats_pointwise": false,
+    "candidate_set_beats_raw_score": true,
+    "i_l_merged_has_recoverable_non_top1": true,
+    "ready_for_stage3_calibration": false,
+    "selective_beats_raw": false
   }
 }

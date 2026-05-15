@@ -6,23 +6,22 @@
 
 ## Metrics
 
-- raw_top1_accuracy: 0.633333
-- pointwise_logistic_top1_accuracy: 0.633333
-- candidate_set_logistic_top1_accuracy: 0.633333
-- strict_recoverable_non_top1: 1
-- i_l_merged_recoverable_non_top1: 0
+- raw_top1_accuracy: 0.535000
+- pointwise_logistic_top1_accuracy: 0.535000
+- candidate_set_logistic_top1_accuracy: 0.535000
+- selective_candidate_set_logistic_top1_accuracy: 0.535000
+- strict_recoverable_non_top1: 16
+- i_l_merged_recoverable_non_top1: 10
 - pointwise_gain_over_raw: 0.000000
 - candidate_set_gain_over_raw: 0.000000
+- selective_candidate_set_gain_over_raw: 0.000000
+- selective_threshold: 1.178372957126
 
 ## judgment
 
 - candidate_set_beats_pointwise: False
-- candidate_set_beats_raw: False
-- note: strict-label oracle gap collapses under I/L-merged labeling on this split, so this run does not justify Stage 3.
-
-## interpretation
-
-- Stage 2 is a no-go on the current 100-spectrum run.
-- The apparent strict-label reranking headroom is one recoverable spectrum in the test split.
-- That recoverable case disappears when I/L-equivalent peptides are treated as the same sequence.
-- Calibration should not start until a larger run shows recoverable non-top1 candidates that survive I/L-merged labeling.
+- candidate_set_beats_raw_score: True
+- selective_beats_raw: False
+- i_l_merged_has_recoverable_non_top1: True
+- ready_for_stage3_calibration: False
+- note: Stage 3 is blocked for the formal MVP claim until Stage 2 shows held-out reranking gain over the raw/pointwise baselines.

@@ -11,8 +11,8 @@
 
 ## Summary
 
-- num_spectra: 100
-- num_candidates: 500
+- num_spectra: 1000
+- num_candidates: 5000
 - missing_fields: none
 - duplicate spectrum/rank pairs: 0
 - null reference_sequence: 0

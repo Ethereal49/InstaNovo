@@ -82,8 +82,10 @@ def test_stage2_script_writes_reranker_artifacts(tmp_path: Path) -> None:
     metrics = run_stage2_reranker(candidate_table, output_dir)
 
     assert metrics["candidate_set_logistic"]["top1_accuracy"] >= metrics["raw_top1"]["top1_accuracy"]
+    assert metrics["selective_candidate_set_logistic"]["top1_accuracy"] >= metrics["raw_top1"]["top1_accuracy"]
     assert "label_policy_audit" in metrics
+    assert "stage3_gate" in metrics
     assert (output_dir / "features.parquet").exists()
     assert (output_dir / "reranked_candidates.parquet").exists()
     assert (output_dir / "reranking_metrics.json").exists()
-    assert "candidate_set_beats_raw" in (output_dir / "report.md").read_text()
+    assert "ready_for_stage3_calibration" in (output_dir / "report.md").read_text()

@@ -46,15 +46,16 @@ MVP 不包含：
 
 这些内容只有在 MVP 阶段证明主线成立后再推进。
 
-## 当前状态（2026-05-14）
+## 当前状态（2026-05-15）
 
 - 已确认并下载官方 `InstaDeepAI/ms_proteometools` 数据集，本地 full parquet snapshot 已校验 split 行数。
-- 已用 `instanovo-v1.1.0` 在 `ms_proteometools` validation 1000-row 子集上完成 20-spectrum Top-5 smoke。
-- Stage 0 已生成真实 candidate table：20 spectra / 100 candidates；`candidate_rank` 无重复；`reference_sequence` 和 `candidate_sequence` 无 null。
-- Stage 1 已生成 smoke oracle gap：`raw_top1_accuracy=0.40`，`top5_oracle_recall=0.50`，`oracle_gap=0.10`。
-- 已扩大到 100-spectrum Top-5 run：`raw_top1_accuracy=0.57`，`top5_oracle_recall=0.67`，`oracle_gap=0.10`。
-- Stage 2 cheap reranker 已完成首版 baseline；补齐全 beam `precursor_mass_error_ppm` 并加入 sequence-level features 后，candidate-set logistic 仍没有超过 raw top-1。
-- Stage 2 label-policy audit 显示：test split strict-label recoverable non-top1 只有 1 个；I/L-merged labeling 后 recoverable non-top1 为 0。因此当前 Stage 2 是 no-go，不能进入正式 calibration 结论。
+- 已用 `instanovo-v1.1.0` 在 `ms_proteometools` validation 1000-row 子集上完成 Top-5 推理，生成 1000 spectra / 5000 candidates。
+- Stage 0 已生成真实 candidate table；`candidate_rank` 无重复；`reference_sequence` 和 `candidate_sequence` 无 null。
+- Stage 1 已扩大到 1000-spectrum Top-5 run：`raw_top1_accuracy=0.515`，`top5_oracle_recall=0.595`，`oracle_gap=0.080`，判断为 `go`。
+- Stage 2 已改为 train/calibration/test 三段拆分（600/200/200 spectra），并新增 calibration split 上调阈值的 selective candidate-set reranking。
+- Stage 2 held-out test 结果：`raw_top1=0.535`，`raw_score=0.530`，`pointwise_logistic=0.535`，`candidate_set_logistic=0.535`，`selective_candidate_set=0.535`。
+- Stage 2 label-policy audit 显示 test split 仍有 reranking headroom：strict-label recoverable non-top1 为 16，I/L-merged labeling 后 recoverable non-top1 为 10。
+- 当前阻塞点不是 Top-K 没有可救回候选，而是 cheap logistic / selective reranker 没有在 held-out test 上超过 raw top-1 和 pointwise baseline。因此不能进入正式 Stage 3 MVP claim。
 - MPS 可用，但 PyTorch MPS 缺 `aten::_nested_tensor_from_mask_left_aligned`，当前真实推理需要 `PYTORCH_ENABLE_MPS_FALLBACK=1`。
 - Raw dataset、prediction CSV、parquet candidate artifacts 属于本地实验产物，不进入 git commit；代码、配置、报告、manifest 可提交。
 
@@ -62,10 +63,10 @@ MVP 不包含：
 
 继续执行时按以下顺序推进，不跨阶段掩盖失败：
 
-1. 下一轮如果继续推进，先扩大样本量，至少跑到 1000 spectra 级别，并同时报告 strict 与 I/L-merged label policy。
-2. 只有当 I/L-merged 后仍存在足够 recoverable non-top1 candidates 时，才继续优化 Stage 2 reranker。
+1. 1000 spectra 级别验证已完成，strict 与 I/L-merged label policy 必须继续随 Stage 2 报告保留。
+2. I/L-merged 后仍存在 recoverable non-top1 candidates，可以继续做 Stage 2，但优化目标必须是 held-out top-1 / MRR 的真实增益。
 3. 如果 Stage 2 后续仍无增益，停止 MVP 主线；如果有增益，再进入 Stage 3 calibration。
-4. Stage 3 只在 Stage 2 有可用 reranked score 后启动。
+4. Stage 3 只在 Stage 2 有可用 reranked score 且 held-out test 明确超过 raw top-1 / pointwise baseline 后启动。
 5. Stage 4 / Stage 5 不阻塞 MVP，只有 Stage 2 / Stage 3 证明主线成立后推进。
 
 ## 实施阶段
