@@ -5,6 +5,7 @@ import polars as pl
 REQUIRED_CANDIDATE_FIELDS = (
     "spectrum_id",
     "run_id",
+    "project_id",
     "base_model",
     "candidate_rank",
     "candidate_sequence",

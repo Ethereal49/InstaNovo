@@ -17,3 +17,4 @@
 - duplicate spectrum/rank pairs: 0
 - null reference_sequence: 0
 - null candidate_sequence: 0
+- project_id: fallback to `experiment_name` / run_id because source metadata has no true project_id; not valid for project-disjoint splitting

@@ -14,6 +14,7 @@ def test_candidate_table_requires_unique_rank_per_spectrum() -> None:
         {
             "spectrum_id": ["scan-1", "scan-1"],
             "run_id": ["run-a", "run-a"],
+            "project_id": ["run-a", "run-a"],
             "base_model": ["instanovo", "instanovo"],
             "candidate_rank": [1, 1],
             "candidate_sequence": ["PEPTIDE", "PEPTLDE"],
@@ -109,7 +110,9 @@ def test_normalize_instanovo_topk_output_expands_beams_without_hiding_missing_rt
     assert table["token_logprob_min"].to_list() == pytest.approx([-0.3, -0.4])
     assert table["precursor_mass_error_ppm"].null_count() == 0
     assert table["observed_rt"].to_list() == [None, None]
+    assert table["project_id"].to_list() == ["run-a", "run-a"]
     assert manifest.filter((pl.col("field") == "observed_rt") & (pl.col("status") == "missing")).height == 1
+    assert "fallback" in manifest.filter(pl.col("field") == "project_id")["notes"].item()
 
     validate_candidate_table(table)
 
@@ -192,6 +195,10 @@ def test_stage0_script_writes_candidate_table_manifest_and_logs(tmp_path: Path) 
     manifest = pl.read_csv(output_dir / "data_manifest.csv")
 
     assert candidate_table.height == 2
+    assert candidate_table["project_id"].to_list() == ["run-a", "run-a"]
     assert manifest.filter(pl.col("field") == "observed_rt")["status"].item() == "missing"
+    assert "fallback" in manifest.filter(pl.col("field") == "project_id")["notes"].item()
     assert "candidate_table.parquet" in (output_dir / "report.md").read_text()
+    assert "project_id" in (output_dir / "report.md").read_text()
+    assert "project-disjoint" in (output_dir / "issues.md").read_text()
     assert "command=" in (output_dir / "run.log").read_text()

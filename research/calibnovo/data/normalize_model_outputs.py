@@ -64,6 +64,7 @@ def normalize_instanovo_topk_output(
                 {
                     "spectrum_id": prediction.get("spectrum_id"),
                     "run_id": prediction.get("experiment_name"),
+                    "project_id": _project_id(prediction),
                     "base_model": base_model,
                     "candidate_rank": rank,
                     "candidate_sequence": candidate_sequence,
@@ -89,7 +90,7 @@ def normalize_instanovo_topk_output(
     table = _add_computed_mass_errors(table)
     table = table.select(REQUIRED_CANDIDATE_FIELDS)
     validate_candidate_table(table)
-    return table, _build_manifest(table)
+    return table, _build_manifest(table, predictions.columns)
 
 
 def enrich_predictions_with_source_metadata(predictions: pl.DataFrame, source_data_path: Path) -> pl.DataFrame:
@@ -243,8 +244,13 @@ def _first_present(row: dict[str, Any], columns: tuple[str, ...]) -> Any:
     return None
 
 
-def _build_manifest(table: pl.DataFrame) -> pl.DataFrame:
+def _project_id(row: dict[str, Any]) -> Any:
+    return _first_present(row, ("project_id", "project", "dataset_id", "dataset", "experiment_name"))
+
+
+def _build_manifest(table: pl.DataFrame, source_columns: list[str]) -> pl.DataFrame:
     rows = []
+    project_id_note = _project_id_manifest_note(source_columns)
     for field in REQUIRED_CANDIDATE_FIELDS:
         has_nulls = table[field].null_count() > 0
         rows.append(
@@ -252,7 +258,14 @@ def _build_manifest(table: pl.DataFrame) -> pl.DataFrame:
                 "field": field,
                 "status": "missing" if has_nulls else "present",
                 "num_nulls": table[field].null_count(),
-                "notes": "field contains explicit nulls from missing source data" if has_nulls else "",
+                "notes": project_id_note if field == "project_id" else "field contains explicit nulls from missing source data" if has_nulls else "",
             }
         )
     return pl.DataFrame(rows)
+
+
+def _project_id_manifest_note(source_columns: list[str]) -> str:
+    for column in ("project_id", "project", "dataset_id", "dataset"):
+        if column in source_columns:
+            return f"derived from source `{column}`"
+    return "fallback to `experiment_name` / run_id because source metadata has no true project_id; not valid for project-disjoint splitting"

@@ -40,6 +40,7 @@ def _read_predictions(input_path: Path) -> pl.DataFrame:
 def _write_report(path: Path, input_path: Path, candidate_table: pl.DataFrame, manifest: pl.DataFrame) -> None:
     num_spectra = candidate_table.select(pl.col("spectrum_id").n_unique()).item()
     missing_fields = manifest.filter(pl.col("status") == "missing").select(["field", "num_nulls"]).to_dicts()
+    project_id_note = _manifest_note(manifest, "project_id")
     path.write_text(
         "\n".join(
             [
@@ -62,6 +63,7 @@ def _write_report(path: Path, input_path: Path, candidate_table: pl.DataFrame, m
                 f"- duplicate spectrum/rank pairs: {_count_duplicate_ranks(candidate_table)}",
                 f"- null reference_sequence: {candidate_table['reference_sequence'].null_count()}",
                 f"- null candidate_sequence: {candidate_table['candidate_sequence'].null_count()}",
+                f"- project_id: {project_id_note}",
                 "",
             ]
         )
@@ -70,12 +72,18 @@ def _write_report(path: Path, input_path: Path, candidate_table: pl.DataFrame, m
 
 def _write_issues(path: Path, manifest: pl.DataFrame) -> None:
     missing_fields = manifest.filter(pl.col("status") == "missing")["field"].to_list()
-    if not missing_fields:
+    project_id_note = _manifest_note(manifest, "project_id")
+    project_id_is_fallback = "fallback" in project_id_note
+    if not missing_fields and not project_id_is_fallback:
         path.write_text("# Stage 0 Issues\n\n## Open\n\n- None recorded for this run.\n")
         return
 
     lines = ["# Stage 0 Issues", "", "## Open", ""]
     lines.extend(f"- `{field}` is missing in at least one candidate and was kept as explicit null." for field in missing_fields)
+    if project_id_is_fallback:
+        lines.append(
+            "- `project_id` falls back to `experiment_name` / `run_id`; project-disjoint evaluation is not valid until true project metadata exists."
+        )
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -103,6 +111,11 @@ def _format_missing_fields(missing_fields: list[dict[str, object]]) -> str:
 
 def _count_duplicate_ranks(candidate_table: pl.DataFrame) -> int:
     return int(candidate_table.group_by(["spectrum_id", "candidate_rank"]).len().filter(pl.col("len") > 1).height)
+
+
+def _manifest_note(manifest: pl.DataFrame, field: str) -> str:
+    values = manifest.filter(pl.col("field") == field)["notes"].to_list()
+    return str(values[0]) if values else "not recorded"
 
 
 def main() -> None:
