@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypeAlias, cast
+from typing import Any, TypeAlias, cast
 
 import numpy as np
 import polars as pl
 from numpy.typing import NDArray
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.utils.class_weight import compute_sample_weight
 
 FloatArray: TypeAlias = NDArray[np.float64]
 
@@ -24,6 +26,20 @@ class LogisticReranker:
         """Predict candidate correctness probability."""
         x = (_to_numpy(table, self.feature_columns) - self.mean) / self.scale
         return _sigmoid(_linear_score(x, self.weights, self.bias))
+
+
+@dataclass(frozen=True)
+class SklearnProbabilityReranker:
+    """Thin wrapper for sklearn classifiers used as cheap candidate scorers."""
+
+    feature_columns: list[str]
+    estimator: Any
+    positive_class_index: int
+
+    def predict_proba(self, table: pl.DataFrame) -> FloatArray:
+        """Predict candidate correctness probability."""
+        probabilities = self.estimator.predict_proba(_to_numpy(table, self.feature_columns))
+        return cast(FloatArray, probabilities[:, self.positive_class_index].astype(np.float64))
 
 
 def fit_logistic_reranker(train_table: pl.DataFrame, feature_columns: list[str]) -> LogisticReranker:
@@ -58,7 +74,36 @@ def fit_logistic_reranker(train_table: pl.DataFrame, feature_columns: list[str])
     return LogisticReranker(feature_columns=feature_columns, mean=mean, scale=scale, weights=weights, bias=bias)
 
 
-def score_with_model(table: pl.DataFrame, model: LogisticReranker, output_column: str) -> pl.DataFrame:
+def fit_hist_gradient_boosting_reranker(
+    train_table: pl.DataFrame,
+    feature_columns: list[str],
+    *,
+    label_column: str = "y_correct",
+    random_state: int = 7,
+) -> SklearnProbabilityReranker:
+    """Fit a deterministic shallow histogram-gradient boosting reranker."""
+    y = np.asarray(train_table[label_column].to_list(), dtype=np.int64)
+    if len(set(y.tolist())) < 2:
+        raise ValueError("hist-gradient boosting reranker requires both positive and negative candidates in the train split")
+
+    estimator = HistGradientBoostingClassifier(
+        max_iter=30,
+        learning_rate=0.03,
+        max_leaf_nodes=3,
+        min_samples_leaf=20,
+        l2_regularization=1.0,
+        random_state=random_state,
+    )
+    estimator.fit(_to_numpy(train_table, feature_columns), y, sample_weight=compute_sample_weight("balanced", y))
+    positive_class_index = list(estimator.classes_).index(1)
+    return SklearnProbabilityReranker(
+        feature_columns=feature_columns,
+        estimator=estimator,
+        positive_class_index=positive_class_index,
+    )
+
+
+def score_with_model(table: pl.DataFrame, model: LogisticReranker | SklearnProbabilityReranker, output_column: str) -> pl.DataFrame:
     """Add model probability scores for candidate correctness."""
     return table.with_columns(pl.Series(output_column, model.predict_proba(table)))
 

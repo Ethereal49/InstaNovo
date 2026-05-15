@@ -1,4 +1,15 @@
 {
+  "candidate_set_hgb_i_l_merged": {
+    "mrr": 0.5685,
+    "ndcg": 0.5801689222240504,
+    "num_oracle_success": 123,
+    "num_recoverable_non_top1": 15,
+    "num_spectra": 200,
+    "num_top1_success": 108,
+    "oracle_gap_closure": 0.06250000000000008,
+    "oracle_recall": 0.615,
+    "top1_accuracy": 0.54
+  },
   "candidate_set_logistic": {
     "mrr": 0.5689166666666666,
     "ndcg": 0.5805955488537038,
@@ -20,7 +31,7 @@
   },
   "mass_error_reranking": {
     "mrr": 0.52825,
-    "ndcg": 0.5502284173813259,
+    "ndcg": 0.550228417381326,
     "num_oracle_success": 123,
     "num_recoverable_non_top1": 30,
     "num_spectra": 200,
@@ -41,7 +52,7 @@
   },
   "raw_score_reranking": {
     "mrr": 0.5655833333333333,
-    "ndcg": 0.5780955488537038,
+    "ndcg": 0.5780955488537037,
     "num_oracle_success": 123,
     "num_recoverable_non_top1": 17,
     "num_spectra": 200,
@@ -60,7 +71,7 @@
     "top1_accuracy": 0.535
   },
   "selective_candidate_set_logistic": {
-    "mrr": 0.5680833333333334,
+    "mrr": 0.5680833333333333,
     "ndcg": 0.5799409000858465,
     "num_oracle_success": 123,
     "num_recoverable_non_top1": 16,
@@ -87,8 +98,11 @@
   "stage3_gate": {
     "candidate_set_beats_pointwise": false,
     "candidate_set_beats_raw_score": true,
+    "candidate_set_hgb_i_l_merged_beats_pointwise": true,
+    "candidate_set_hgb_i_l_merged_beats_raw": true,
+    "candidate_set_hgb_i_l_merged_mrr_gain": 0.0004166666666667318,
     "i_l_merged_has_recoverable_non_top1": true,
-    "ready_for_stage3_calibration": false,
+    "ready_for_stage3_calibration": true,
     "selective_beats_raw": false
   }
 }
