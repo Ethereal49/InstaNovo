@@ -46,6 +46,10 @@ MVP 不包含：
 
 这些内容只有在 MVP 阶段证明主线成立后再推进。
 
+MVP 只回答 InstaNovo 上的主线可行性。任何论文、汇报或 README 中的 `model-agnostic` claim，必须等 Stage 4 至少完成一个第二 de novo 模型的小规模验证后再写成结论；在此之前只能写作 `InstaNovo-based exploratory validation`。
+
+阶段顺序按完整方法验证组织：先确认 cheap reranker 与 calibration，再做第二模型、expensive evidence、adaptive routing，最后整理 phosphopeptide case study。论文 MVP 写作时可以先呈现 phosphopeptide ambiguous subset 的结果，再把完整 adaptive routing 作为增强实验；但实验记录中必须保留真实执行顺序和依赖关系。
+
 ## 当前状态（2026-05-15）
 
 - 已确认并下载官方 `InstaDeepAI/ms_proteometools` 数据集，本地 full parquet snapshot 已校验 split 行数。
@@ -67,7 +71,19 @@ MVP 不包含：
 2. I/L-merged 后仍存在 recoverable non-top1 candidates，可以继续做 Stage 2，但优化目标必须是 held-out top-1 / MRR 的真实增益。
 3. 如果 Stage 2 后续仍无增益，停止 MVP 主线；如果有增益，再进入 Stage 3 calibration。
 4. Stage 3 只在 Stage 2 有可用 reranked score 且 held-out test 明确超过 raw top-1 / pointwise baseline 后启动。
-5. Stage 4 / Stage 5 不阻塞 MVP，只有 Stage 2 / Stage 3 证明主线成立后推进。
+5. Stage 4 / Stage 5 不阻塞 InstaNovo MVP，只有 Stage 2 / Stage 3 证明主线成立后推进。
+6. Stage 4 阻塞 `model-agnostic` claim：第二模型未验证前，不能把 CalibNovo 写成已被证明的模型无关方法。
+
+## 下一步行动
+
+当前优先级是把 Stage 2 卡点查清楚，而不是直接写 Stage 3 calibration 代码。
+
+1. 做 Stage 2 error audit：抽出 strict 与 I/L-merged 后仍可救回的 non-top1 spectra，逐条记录 raw top1、correct candidate rank、candidate score margin、mass error、sequence similarity 和 reranker score，输出到 `research/calibnovo/artifacts/stage2_reranker/error_audit.*`。
+2. 判断 reranker 失败原因：区分是 logistic 模型太弱、candidate-set features 无效、raw score 已经充分表达排序，还是标签存在 I/L 或等价肽歧义。
+3. 补一个更强但仍然 cheap 的 Stage 2 baseline：优先用 `sklearn` 的 tree/boosting baseline；如果后续引入 LightGBM / XGBoost，必须把依赖和不可复现风险写入 `issues.md`。
+4. 继续使用 train/calibration/test split；如果新增随机 split，只能作为调试，不作为主结论。主结果后续要补 `peptide-disjoint`，有真实 `project_id` 后再补 `project-disjoint`。
+5. 如果 stronger baseline 在 held-out test 上超过 raw top-1 / pointwise baseline，并且 I/L-merged audit 仍有 recoverable non-top1 candidates，则进入 Stage 3 calibration。
+6. 如果 stronger baseline 仍无增益，停止 cheap reranker 主线；结论降级为：InstaNovo Top-K 有 oracle gap，但当前 cheap candidate-set features 不足以稳定 rerank。后续只保留两条可选路线：扩大 Top-K / beam 覆盖，或引入 RT/MS2 等外部证据。
 
 ## 实施阶段
 
@@ -105,6 +121,7 @@ MVP 不包含：
 ```text
 spectrum_id
 run_id
+project_id
 base_model
 candidate_rank
 candidate_sequence
@@ -126,6 +143,7 @@ y_correct
 - 每个 `spectrum_id` 可以对应多个 candidate。
 - `candidate_rank` 在同一 `spectrum_id` 内唯一。
 - `y_correct` 可追溯到明确的 reference source。
+- `project_id` 优先来自原始数据集或 PSM metadata；如果当前数据源无法提供，必须在 `data_manifest.csv` 和 `report.md` 中记录 fallback，不能伪造项目字段。
 - 缺失字段必须显式记录，不能静默填充成看似真实的值。
 
 ### Stage 1: Top-K oracle gap
@@ -262,16 +280,28 @@ reranking gain over raw top-1
 ECE
 Brier score
 NLL
+reliability plot
+calibration slope / intercept
 Recall @ 1% FDR
 Recall @ 5% FDR
 empirical FDR at reported q-value threshold
+PEP distribution
+```
+
+最低 baseline：
+
+```text
+raw confidence calibration
+pointwise logistic calibration
+pointwise LightGBM / XGBoost calibration
+candidate-set-aware reranker + calibration
 ```
 
 成功标准：
 
-- CalibNovo 在 calibration 或 fixed-FDR recall 上优于 raw confidence。
+- CalibNovo 在 ECE / Brier / fixed-FDR recall 上优于 raw confidence 和 pointwise calibration baseline。
 - q-value 与 empirical FDR 不出现明显系统性偏离。
-- `report.md` 明确说明 accuracy gain 和 calibration quality 是否同时成立。
+- `report.md` 必须分开说明 accuracy gain、calibration quality 和 fixed-FDR recall 是否同时成立；如果只提升 accuracy 但 calibration 变差，不能 claim 可靠 q-value。
 
 ### Stage 4: 第二模型验证
 
@@ -317,6 +347,7 @@ length
 - 同一套 candidate table schema 可以处理第二模型输出。
 - 在第二模型上仍能观察到 reranking 或 calibration gain。
 - 如果第二模型字段不足，必须在 `issues.md` 中记录缺失字段和 fallback。
+- Stage 4 未完成或结果为负时，任何对外结论必须降级为 `InstaNovo-specific postprocessor evidence`，不能 claim `model-agnostic`。
 
 ### Stage 5: RT / MS2 expensive evidence
 
@@ -558,6 +589,16 @@ site-isomer subset 太小
 - 修饰是否纳入匹配必须由配置决定。
 - reference 缺失时不能静默标成 incorrect。
 
+### Split tests
+
+验证数据切分：
+
+- random split 只允许用于快速调试，不能作为主结果。
+- 主结果至少需要 `peptide-disjoint`；有 `project_id` 时还必须报告 `project-disjoint`。
+- 如果缺少 `project_id`，必须在 `issues.md` 和 `report.md` 中说明无法做 `project-disjoint` 的原因。
+- Stage 4 必须保留 `model-transfer` 记录：训练模型、测试模型、公共字段 fallback、不可用字段。
+- phosphopeptide case study 如果涉及 site 泛化，必须单独说明是否具备 `site-disjoint` 条件。
+
 ### Metric tests
 
 验证评估指标：
@@ -630,6 +671,8 @@ failed or skipped steps
 candidate table 是否可复现构建？
 schema 是否稳定？
 labels 是否可追溯？
+project_id 是否真实存在；如果不存在，fallback 是否已记录？
+后续主结果能否支持 peptide-disjoint / project-disjoint split？
 ```
 
 ### Stage 1 validity
@@ -671,6 +714,7 @@ accuracy gain 是否以 calibration 变差为代价？
 同一 pipeline 是否能处理第二模型？
 第二模型上是否仍有 reranking / calibration gain？
 model-agnostic claim 是否有证据支撑？
+如果第二模型结果为负，结论是否已降级，且没有保留过度 claim？
 ```
 
 ### Stage 5 validity
