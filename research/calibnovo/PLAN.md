@@ -50,16 +50,26 @@ MVP 只回答 InstaNovo 上的主线可行性。任何论文、汇报或 README 
 
 阶段顺序按完整方法验证组织：先确认 cheap reranker 与 calibration，再做第二模型、expensive evidence、adaptive routing，最后整理 phosphopeptide case study。论文 MVP 写作时可以先呈现 phosphopeptide ambiguous subset 的结果，再把完整 adaptive routing 作为增强实验；但实验记录中必须保留真实执行顺序和依赖关系。
 
-## 当前状态（2026-05-15）
+## 当前状态（2026-05-16）
 
 - 已确认并下载官方 `InstaDeepAI/ms_proteometools` 数据集，本地 full parquet snapshot 已校验 split 行数。
 - 已用 `instanovo-v1.1.0` 在 `ms_proteometools` validation 1000-row 子集上完成 Top-5 推理，生成 1000 spectra / 5000 candidates。
 - Stage 0 已生成真实 candidate table；`candidate_rank` 无重复；`reference_sequence` 和 `candidate_sequence` 无 null。
+- Stage 0 已补齐 `project_id` 字段；当前数据源没有真实 project metadata，`project_id` fallback 到 `experiment_name` / `run_id`，已记录在 `data_manifest.csv`、`report.md` 和 `issues.md`。因此当前不能做真实 `project-disjoint` evaluation。
 - Stage 1 已扩大到 1000-spectrum Top-5 run：`raw_top1_accuracy=0.515`，`top5_oracle_recall=0.595`，`oracle_gap=0.080`，判断为 `go`。
 - Stage 2 已改为 train/calibration/test 三段拆分（600/200/200 spectra），并新增 calibration split 上调阈值的 selective candidate-set reranking。
 - Stage 2 held-out test 结果：`raw_top1=0.535`，`raw_score=0.530`，`pointwise_logistic=0.535`，`candidate_set_logistic=0.535`，`selective_candidate_set=0.535`。
 - Stage 2 label-policy audit 显示 test split 仍有 reranking headroom：strict-label recoverable non-top1 为 16，I/L-merged labeling 后 recoverable non-top1 为 10。
-- 当前阻塞点不是 Top-K 没有可救回候选，而是 cheap logistic / selective reranker 没有在 held-out test 上超过 raw top-1 和 pointwise baseline。因此不能进入正式 Stage 3 MVP claim。
+- Stage 2 error audit 已生成到 `research/calibnovo/artifacts/stage2_reranker/error_audit.*`；audit 显示 recoverable non-top1 candidates 存在，但多数 cheap reranker 仍排不到 rank 1。
+- Stage 2 stronger cheap baseline 已补：shallow sklearn histogram-gradient boosting reranker 使用 I/L-merged labels 训练，在 held-out strict test 上达到 `top1_accuracy=0.540`、`MRR=0.568500`，超过 raw top-1 / pointwise baseline；`stage3_gate.ready_for_stage3_calibration=true`。
+- 该 Stage 2 增益很小（top-1 只多 1/200 spectrum，MRR gain 约 0.000417），只能视为 ambiguity-aware exploratory signal；下一步不直接进入 Stage 3，而是继续扩大数据和补稳定 split 来验证 Stage 2 是否真正成立。
+- 已扩到 `5000 spectra / 25000 candidates`：Stage 1 仍为 `go`，`raw_top1_accuracy=0.463600`，`top5_oracle_recall=0.584400`，`oracle_gap=0.120800`。
+- 5000-spectrum Stage 2 顺序 split 结果仍作为诊断：strict-label tuned HGB 未超过 raw top-1，说明 row-order split 存在分布不稳，不作为主结论。
+- 5000-spectrum Stage 2 row-order `peptide-disjoint split` 也为 no-go：strict-label tuned HGB `top1_gain=-0.001736`，`mrr_gain=-0.000969`，说明按 peptide 出现顺序切分不稳定。
+- 已补 `peptide_hash_disjoint` 主验证：strict-label HGB 在 calibration split 选择超参，在 held-out test 上 `raw_top1=0.466552`，`candidate_set_hgb_tuned_strict=0.476844`，`top1_gain=0.010292`，`MRR` 从 `0.509463` 升至 `0.516295`，`oracle_gap_closure=0.096774`。
+- Stage 2 hash split error audit 显示 tuned strict HGB 改变 247 个 top1，救回 33 个、伤害 21 个，净增 12 个 top1，不是偶然救回 1 个样本。
+- 已做额外 5 个 peptide-disjoint hash salt 稳定性审计，所有 split 均为 held-out top-1 和 MRR 正增益；结果记录在 `research/calibnovo/artifacts/stage2_reranker_peptide_hash_5000/stability_audit.md`。
+- 结论：Top-K oracle headroom 稳定存在；当前 Stage 2 在 5000-spectrum peptide-hash-disjoint 主验证上达到 passed，但增益仍然 modest，只能写成 exploratory Stage 2 pass。
 - MPS 可用，但 PyTorch MPS 缺 `aten::_nested_tensor_from_mask_left_aligned`，当前真实推理需要 `PYTORCH_ENABLE_MPS_FALLBACK=1`。
 - Raw dataset、prediction CSV、parquet candidate artifacts 属于本地实验产物，不进入 git commit；代码、配置、报告、manifest 可提交。
 
@@ -68,22 +78,22 @@ MVP 只回答 InstaNovo 上的主线可行性。任何论文、汇报或 README 
 继续执行时按以下顺序推进，不跨阶段掩盖失败：
 
 1. 1000 spectra 级别验证已完成，strict 与 I/L-merged label policy 必须继续随 Stage 2 报告保留。
-2. I/L-merged 后仍存在 recoverable non-top1 candidates，可以继续做 Stage 2，但优化目标必须是 held-out top-1 / MRR 的真实增益。
-3. 如果 Stage 2 后续仍无增益，停止 MVP 主线；如果有增益，再进入 Stage 3 calibration。
-4. Stage 3 只在 Stage 2 有可用 reranked score 且 held-out test 明确超过 raw top-1 / pointwise baseline 后启动。
-5. Stage 4 / Stage 5 不阻塞 InstaNovo MVP，只有 Stage 2 / Stage 3 证明主线成立后推进。
-6. Stage 4 阻塞 `model-agnostic` claim：第二模型未验证前，不能把 CalibNovo 写成已被证明的模型无关方法。
+2. 当前 `+0.005` top-1 不能作为 Stage 2 passed；下一步必须扩到 5000 / 10000 spectra，并固定当前 HGB I/L-merged 配置，不再用 test split 调参。
+3. Stage 2 真正通过标准是：held-out top-1 稳定超过 raw top-1，MRR 不下降，超过 pointwise baseline，oracle gap closure 为正，error audit 证明不是偶然救回 1 个样本，且 I/L-merged 后仍有 recoverable non-top1 空间。
+4. 主结果至少需要 `peptide-disjoint split`；当前 `project_id` 只是 fallback，不能做真实 `project-disjoint split`。只有拿到真实 project metadata 后再补 project-disjoint。
+5. 如果扩数据后仍有稳定增益，Stage 2 才写成 passed，并进入 Stage 3 calibration。
+6. 如果扩数据后增益消失，Stage 2 写成 no-go，结论降级为 cheap candidate-set features 不足，需要转向 RT/MS2 evidence。
+7. 如果只有 I/L-merged 有增益，必须写成 ambiguity-aware exploratory result，不能写成强 reranking claim。
+8. Stage 4 阻塞 `model-agnostic` claim：第二模型未验证前，不能把 CalibNovo 写成已被证明的模型无关方法。
 
 ## 下一步行动
 
-当前优先级是把 Stage 2 卡点查清楚，而不是直接写 Stage 3 calibration 代码。
+当前优先级可以进入 Stage 3 calibration，但结论边界必须保守。
 
-1. 做 Stage 2 error audit：抽出 strict 与 I/L-merged 后仍可救回的 non-top1 spectra，逐条记录 raw top1、correct candidate rank、candidate score margin、mass error、sequence similarity 和 reranker score，输出到 `research/calibnovo/artifacts/stage2_reranker/error_audit.*`。
-2. 判断 reranker 失败原因：区分是 logistic 模型太弱、candidate-set features 无效、raw score 已经充分表达排序，还是标签存在 I/L 或等价肽歧义。
-3. 补一个更强但仍然 cheap 的 Stage 2 baseline：优先用 `sklearn` 的 tree/boosting baseline；如果后续引入 LightGBM / XGBoost，必须把依赖和不可复现风险写入 `issues.md`。
-4. 继续使用 train/calibration/test split；如果新增随机 split，只能作为调试，不作为主结论。主结果后续要补 `peptide-disjoint`，有真实 `project_id` 后再补 `project-disjoint`。
-5. 如果 stronger baseline 在 held-out test 上超过 raw top-1 / pointwise baseline，并且 I/L-merged audit 仍有 recoverable non-top1 candidates，则进入 Stage 3 calibration。
-6. 如果 stronger baseline 仍无增益，停止 cheap reranker 主线；结论降级为：InstaNovo Top-K 有 oracle gap，但当前 cheap candidate-set features 不足以稳定 rerank。后续只保留两条可选路线：扩大 Top-K / beam 覆盖，或引入 RT/MS2 等外部证据。
+1. 不把 I/L-merged HGB 写成主结果；Stage 2 主结果是 calibration-selected strict-label HGB on peptide-hash-disjoint split。
+2. Stage 3 只校准 `candidate_set_hgb_tuned_strict_score`，并保留 raw / pointwise / candidate-set logistic 对照。
+3. 报告中必须同时保留 row-order split 的 no-go 结果，说明 deterministic order split 不稳定，主结论来自 peptide-hash-disjoint split 和多 salt 稳定性审计。
+4. `project-disjoint split` 仍阻塞于真实 project metadata；当前 `project_id` fallback 不能支持该结论。
 
 ## 实施阶段
 

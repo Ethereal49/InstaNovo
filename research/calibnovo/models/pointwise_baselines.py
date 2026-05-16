@@ -80,6 +80,11 @@ def fit_hist_gradient_boosting_reranker(
     *,
     label_column: str = "y_correct",
     random_state: int = 7,
+    max_iter: int = 30,
+    learning_rate: float = 0.03,
+    max_leaf_nodes: int = 3,
+    min_samples_leaf: int = 20,
+    l2_regularization: float = 1.0,
 ) -> SklearnProbabilityReranker:
     """Fit a deterministic shallow histogram-gradient boosting reranker."""
     y = np.asarray(train_table[label_column].to_list(), dtype=np.int64)
@@ -87,11 +92,11 @@ def fit_hist_gradient_boosting_reranker(
         raise ValueError("hist-gradient boosting reranker requires both positive and negative candidates in the train split")
 
     estimator = HistGradientBoostingClassifier(
-        max_iter=30,
-        learning_rate=0.03,
-        max_leaf_nodes=3,
-        min_samples_leaf=20,
-        l2_regularization=1.0,
+        max_iter=max_iter,
+        learning_rate=learning_rate,
+        max_leaf_nodes=max_leaf_nodes,
+        min_samples_leaf=min_samples_leaf,
+        l2_regularization=l2_regularization,
         random_state=random_state,
     )
     estimator.fit(_to_numpy(train_table, feature_columns), y, sample_weight=compute_sample_weight("balanced", y))

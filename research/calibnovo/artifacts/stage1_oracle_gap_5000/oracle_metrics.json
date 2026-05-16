@@ -1,0 +1,8 @@
+{
+  "num_spectra": 5000,
+  "oracle_gap": 0.12080000000000002,
+  "raw_top1_accuracy": 0.4636,
+  "top10_oracle_recall": 0.5844,
+  "top3_oracle_recall": 0.5566,
+  "top5_oracle_recall": 0.5844
+}

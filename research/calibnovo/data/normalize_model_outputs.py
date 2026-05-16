@@ -62,7 +62,7 @@ def normalize_instanovo_topk_output(
             )
             rows.append(
                 {
-                    "spectrum_id": prediction.get("spectrum_id"),
+                    "spectrum_id": _candidate_spectrum_id(prediction),
                     "run_id": prediction.get("experiment_name"),
                     "project_id": _project_id(prediction),
                     "base_model": base_model,
@@ -103,6 +103,9 @@ def enrich_predictions_with_source_metadata(predictions: pl.DataFrame, source_da
         return predictions
 
     metadata_columns = [column for column in ("observed_rt", "precursor_mass") if column in source.columns and column not in predictions.columns]
+    if "targets" not in predictions.columns and "sequence" in source.columns:
+        source = source.with_columns(pl.col("sequence").alias("targets"))
+        metadata_columns.append("targets")
     if not metadata_columns:
         return predictions
 
@@ -134,6 +137,14 @@ def _candidate_value(row: dict[str, Any], prefix: str, beam_index: int | None, *
     if beam_index is not None:
         return row.get(f"{prefix}_beam_{beam_index}")
     return row.get(fallback) if row.get(fallback) is not None else row.get(prefix)
+
+
+def _candidate_spectrum_id(row: dict[str, Any]) -> Any:
+    spectrum_id = row.get("spectrum_id")
+    evidence_index = row.get("evidence_index")
+    if spectrum_id is None or evidence_index is None:
+        return spectrum_id
+    return f"{spectrum_id}:evidence:{evidence_index}"
 
 
 def _beam_mass_error(row: dict[str, Any], beam_index: int | None) -> Any:
@@ -201,6 +212,8 @@ def _read_source_metadata(source_data_path: Path) -> pl.DataFrame:
             "evidence_index",
             "retention_time",
             "precursor_mass",
+            "sequence",
+            "modified_sequence",
         )
         if column in source.columns
     ]

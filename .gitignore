@@ -185,6 +185,7 @@ data/
 !research/calibnovo/data/**
 research/calibnovo/artifacts/**/*.parquet
 research/calibnovo/artifacts/stage0_candidate_table/instanovo_predictions.csv
+research/calibnovo/artifacts/stage0_candidate_table*/instanovo_predictions.csv
 research/calibnovo/artifacts/source_data/**/*.parquet
 research/calibnovo/artifacts/source_data/**/.cache/
 research/calibnovo/artifacts/source_data/**/data/

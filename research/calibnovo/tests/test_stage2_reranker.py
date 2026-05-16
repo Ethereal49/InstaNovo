@@ -4,7 +4,7 @@ import polars as pl
 
 from research.calibnovo.eval.reranking_metrics import evaluate_ranking
 from research.calibnovo.features.build_features import build_candidate_features
-from research.calibnovo.scripts.stage2_train_reranker import run_stage2_reranker
+from research.calibnovo.scripts.stage2_train_reranker import _assign_split, run_stage2_reranker
 
 
 def _stage2_fixture() -> pl.DataFrame:
@@ -84,6 +84,8 @@ def test_stage2_script_writes_reranker_artifacts(tmp_path: Path) -> None:
     assert metrics["candidate_set_logistic"]["top1_accuracy"] >= metrics["raw_top1"]["top1_accuracy"]
     assert metrics["selective_candidate_set_logistic"]["top1_accuracy"] >= metrics["raw_top1"]["top1_accuracy"]
     assert "candidate_set_hgb_i_l_merged" in metrics
+    assert "candidate_set_hgb_tuned_strict" in metrics
+    assert "hgb_tuned_strict_selection" in metrics
     assert "label_policy_audit" in metrics
     assert "stage3_gate" in metrics
     assert (output_dir / "features.parquet").exists()
@@ -92,3 +94,35 @@ def test_stage2_script_writes_reranker_artifacts(tmp_path: Path) -> None:
     assert (output_dir / "error_audit.md").exists()
     assert (output_dir / "reranking_metrics.json").exists()
     assert "ready_for_stage3_calibration" in (output_dir / "report.md").read_text()
+
+
+def test_peptide_disjoint_split_keeps_reference_sequence_in_one_split() -> None:
+    table = pl.DataFrame(
+        {
+            "spectrum_id": [f"scan-{index}" for index in range(8)],
+            "reference_sequence": ["PEPTIDE", "PEPTIDE", "AAAA", "BBBB", "CCCC", "DDDD", "EEEE", "FFFF"],
+        }
+    )
+
+    split = _assign_split(table, 0.5, 0.25, split_strategy="peptide_disjoint")
+    per_peptide = split.group_by("reference_sequence").agg(pl.col("split").n_unique().alias("num_splits"))
+
+    assert per_peptide["num_splits"].max() == 1
+
+
+def test_peptide_hash_disjoint_split_is_order_independent() -> None:
+    table = pl.DataFrame(
+        {
+            "spectrum_id": [f"scan-{index}" for index in range(12)],
+            "reference_sequence": ["PEPTIDE", "PEPTIDE", "AAAA", "BBBB", "CCCC", "DDDD", "EEEE", "FFFF", "GGGG", "HHHH", "IIII", "KKKK"],
+        }
+    )
+
+    split = _assign_split(table, 0.5, 0.25, split_strategy="peptide_hash_disjoint")
+    reversed_split = _assign_split(table.reverse(), 0.5, 0.25, split_strategy="peptide_hash_disjoint")
+    per_peptide = split.group_by("reference_sequence").agg(pl.col("split").n_unique().alias("num_splits"))
+    mapping = split.select(["reference_sequence", "split"]).unique().sort("reference_sequence")
+    reversed_mapping = reversed_split.select(["reference_sequence", "split"]).unique().sort("reference_sequence")
+
+    assert per_peptide["num_splits"].max() == 1
+    assert mapping.to_dicts() == reversed_mapping.to_dicts()

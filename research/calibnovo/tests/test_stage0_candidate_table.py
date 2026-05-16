@@ -143,6 +143,30 @@ def test_enrich_predictions_with_source_metadata_adds_retention_time(tmp_path: P
     assert enriched["precursor_mass"].to_list() == [999.1]
 
 
+def test_enrich_predictions_with_source_metadata_adds_targets_when_denovo_output_drops_them(tmp_path: Path) -> None:
+    source_path = tmp_path / "source.parquet"
+    pl.DataFrame(
+        {
+            "experiment_name": ["run-a"],
+            "scan_number": [42],
+            "evidence_index": [7],
+            "sequence": ["PEPTIDE"],
+        }
+    ).write_parquet(source_path)
+    predictions = pl.DataFrame(
+        {
+            "experiment_name": ["run-a"],
+            "scan_number": [42],
+            "evidence_index": [7],
+            "spectrum_id": ["run-a:42"],
+        }
+    )
+
+    enriched = enrich_predictions_with_source_metadata(predictions, source_path)
+
+    assert enriched["targets"].to_list() == ["PEPTIDE"]
+
+
 def test_normalize_instanovo_transformer_predictor_output_uses_native_beam_columns() -> None:
     predictions = pl.DataFrame(
         {
@@ -167,6 +191,31 @@ def test_normalize_instanovo_transformer_predictor_output_uses_native_beam_colum
         {"candidate_rank": 1, "candidate_sequence": "CADD", "candidate_score": -2.01, "y_correct": 0},
         {"candidate_rank": 2, "candidate_sequence": "DDCA", "candidate_score": -2.5, "y_correct": 1},
     ]
+
+
+def test_normalize_instanovo_topk_output_uses_evidence_index_to_disambiguate_reused_scan_ids() -> None:
+    predictions = pl.DataFrame(
+        {
+            "experiment_name": ["run-a", "run-a"],
+            "scan_number": [42, 42],
+            "evidence_index": [7, 8],
+            "spectrum_id": ["run-a:42", "run-a:42"],
+            "targets": ["PEPTIDE", "AAAA"],
+            "precursor_mz": [500.2, 600.2],
+            "precursor_charge": [2, 2],
+            "predictions_beam_0": ["PEPTIDE", "AAAA"],
+            "predictions_log_probability_beam_0": [-2.01, -2.02],
+            "predictions_token_log_probabilities_beam_0": ["[-0.5, -0.7]", "[-0.5, -0.7]"],
+        }
+    )
+
+    table, _ = normalize_instanovo_topk_output(predictions)
+
+    assert table.select(["spectrum_id", "candidate_rank"]).to_dicts() == [
+        {"spectrum_id": "run-a:42:evidence:7", "candidate_rank": 1},
+        {"spectrum_id": "run-a:42:evidence:8", "candidate_rank": 1},
+    ]
+    validate_candidate_table(table)
 
 
 def test_stage0_script_writes_candidate_table_manifest_and_logs(tmp_path: Path) -> None:

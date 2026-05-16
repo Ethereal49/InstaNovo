@@ -1,0 +1,150 @@
+{
+  "candidate_set_hgb_i_l_merged": {
+    "mrr": 0.5342999999999999,
+    "ndcg": 0.5482169010764293,
+    "num_oracle_success": 590,
+    "num_recoverable_non_top1": 89,
+    "num_spectra": 1000,
+    "num_top1_success": 501,
+    "oracle_gap_closure": -0.32835820895522444,
+    "oracle_recall": 0.59,
+    "top1_accuracy": 0.501
+  },
+  "candidate_set_hgb_tuned_strict": {
+    "mrr": 0.5491666666666666,
+    "ndcg": 0.5595410920489002,
+    "num_oracle_success": 590,
+    "num_recoverable_non_top1": 71,
+    "num_spectra": 1000,
+    "num_top1_success": 519,
+    "oracle_gap_closure": -0.05970149253731353,
+    "oracle_recall": 0.59,
+    "top1_accuracy": 0.519
+  },
+  "candidate_set_logistic": {
+    "mrr": 0.5518,
+    "ndcg": 0.5615233094880941,
+    "num_oracle_success": 590,
+    "num_recoverable_non_top1": 67,
+    "num_spectra": 1000,
+    "num_top1_success": 523,
+    "oracle_gap_closure": 0.0,
+    "oracle_recall": 0.59,
+    "top1_accuracy": 0.523
+  },
+  "hgb_tuned_strict_selection": {
+    "calibration_metrics": {
+      "mrr": 0.41840000000000005,
+      "ndcg": 0.4254717424824784,
+      "num_oracle_success": 446,
+      "num_recoverable_non_top1": 50,
+      "num_spectra": 1000,
+      "num_top1_success": 396,
+      "oracle_recall": 0.446,
+      "top1_accuracy": 0.396
+    },
+    "num_parameter_sets_tested": 72,
+    "params": {
+      "l2_regularization": 0.1,
+      "learning_rate": 0.05,
+      "max_iter": 20,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 10
+    }
+  },
+  "label_policy_audit": {
+    "i_l_merged_oracle_recall": 0.599,
+    "i_l_merged_raw_top1": 0.563,
+    "i_l_merged_recoverable_non_top1": 36,
+    "strict_oracle_recall": 0.59,
+    "strict_raw_top1": 0.523,
+    "strict_recoverable_non_top1": 67
+  },
+  "mass_error_reranking": {
+    "mrr": 0.5256499999999998,
+    "ndcg": 0.5420347199447332,
+    "num_oracle_success": 590,
+    "num_recoverable_non_top1": 113,
+    "num_spectra": 1000,
+    "num_top1_success": 477,
+    "oracle_recall": 0.59,
+    "top1_accuracy": 0.477
+  },
+  "pointwise_logistic": {
+    "mrr": 0.5512833333333333,
+    "ndcg": 0.5611044790373468,
+    "num_oracle_success": 590,
+    "num_recoverable_non_top1": 67,
+    "num_spectra": 1000,
+    "num_top1_success": 523,
+    "oracle_gap_closure": 0.0,
+    "oracle_recall": 0.59,
+    "top1_accuracy": 0.523
+  },
+  "raw_score_reranking": {
+    "mrr": 0.5497833333333333,
+    "ndcg": 0.5599972682980612,
+    "num_oracle_success": 590,
+    "num_recoverable_non_top1": 70,
+    "num_spectra": 1000,
+    "num_top1_success": 520,
+    "oracle_recall": 0.59,
+    "top1_accuracy": 0.52
+  },
+  "raw_top1": {
+    "mrr": 0.5512,
+    "ndcg": 0.5610351555954204,
+    "num_oracle_success": 590,
+    "num_recoverable_non_top1": 67,
+    "num_spectra": 1000,
+    "num_top1_success": 523,
+    "oracle_recall": 0.59,
+    "top1_accuracy": 0.523
+  },
+  "selective_candidate_set_logistic": {
+    "mrr": 0.5512,
+    "ndcg": 0.5610351555954205,
+    "num_oracle_success": 590,
+    "num_recoverable_non_top1": 67,
+    "num_spectra": 1000,
+    "num_top1_success": 523,
+    "oracle_gap_closure": 0.0,
+    "oracle_recall": 0.59,
+    "top1_accuracy": 0.523
+  },
+  "selective_threshold": {
+    "calibration_metrics": {
+      "mrr": 0.4077,
+      "ndcg": 0.417314770863736,
+      "num_oracle_success": 446,
+      "num_recoverable_non_top1": 64,
+      "num_spectra": 1000,
+      "num_top1_success": 382,
+      "oracle_recall": 0.446,
+      "top1_accuracy": 0.382
+    },
+    "num_thresholds_tested": 14,
+    "threshold": 0.20493367328599038
+  },
+  "split_strategy": "spectrum_order",
+  "stage3_gate": {
+    "candidate_set_beats_pointwise": false,
+    "candidate_set_beats_raw_score": true,
+    "candidate_set_hgb_i_l_merged_beats_pointwise": false,
+    "candidate_set_hgb_i_l_merged_beats_raw": false,
+    "candidate_set_hgb_i_l_merged_mrr_gain": -0.016900000000000137,
+    "candidate_set_hgb_tuned_strict_beats_pointwise": false,
+    "candidate_set_hgb_tuned_strict_beats_raw": false,
+    "candidate_set_hgb_tuned_strict_mrr_gain": -0.0020333333333334425,
+    "i_l_merged_has_recoverable_non_top1": true,
+    "ready_for_stage3_calibration": false,
+    "selective_beats_raw": false
+  },
+  "transition_audit": {
+    "hgb_tuned_strict_changed_top1": 82,
+    "hgb_tuned_strict_harmed_top1": 9,
+    "hgb_tuned_strict_net_top1_gain": -4,
+    "hgb_tuned_strict_neutral_changes": 68,
+    "hgb_tuned_strict_rescued_top1": 5
+  }
+}
